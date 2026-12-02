@@ -15,6 +15,10 @@ export function generateOverlayId(): string {
   return `${random.slice(0, 4)}${time}`;
 }
 
+export const LOCAL_OVERLAY_HOSTNAME = "oms.local";
+export const LOCAL_OVERLAY_HOST_IP = "127.0.0.1";
+export const DEFAULT_LOCAL_OVERLAY_URL = "http://oms.local:5173";
+
 export function getOverlayBaseUrl(): string {
   const envBase = import.meta.env.VITE_OVERLAY_BASE_URL as string | undefined;
   if (envBase && envBase.trim().length > 0) {
@@ -24,6 +28,35 @@ export function getOverlayBaseUrl(): string {
     return window.location.origin;
   }
   return "";
+}
+
+export async function checkLocalHostnameAccess(
+  targetBaseUrl: string
+): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+
+  // Already loaded directly on oms.local
+  if (window.location.hostname.toLowerCase() === LOCAL_OVERLAY_HOSTNAME) {
+    return true;
+  }
+
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 2500);
+
+  try {
+    const base = targetBaseUrl.replace(/\/+$/, "");
+    await fetch(`${base}/`, {
+      method: "HEAD",
+      mode: "no-cors",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
 }
 
 export function generateOverlayPath(
