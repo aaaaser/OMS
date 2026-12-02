@@ -1,6 +1,7 @@
-import { Check, Copy, ExternalLink, Link2, Plus } from "lucide-react";
+import { Check, Copy, ExternalLink, Link2, Plus, Radio } from "lucide-react";
 import { useState } from "react";
 import { useStreamWorkspace } from "../../context/StreamWorkspaceContext";
+import { sendOverlayConfigUpdate } from "../../services/overlayRealtime";
 import { OverlayInstance } from "../../types/overlay";
 import { generateOverlayUrl } from "../../utils/overlayUrl";
 
@@ -9,6 +10,7 @@ type OverlayUrlCardProps = {
   allInstancesOfType?: OverlayInstance[];
   onSelectInstance?: (id: string) => void;
   onCreateNewInstance?: () => void;
+  onTestRealtime?: () => void;
 };
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -40,6 +42,7 @@ export function OverlayUrlCard({
   allInstancesOfType,
   onSelectInstance,
   onCreateNewInstance,
+  onTestRealtime,
 }: OverlayUrlCardProps) {
   const { showToast } = useStreamWorkspace();
   const [copied, setCopied] = useState(false);
@@ -47,10 +50,27 @@ export function OverlayUrlCard({
   const url = generateOverlayUrl(instance.type, instance.id);
 
   const handleCopy = async () => {
+    sendOverlayConfigUpdate(
+      instance.id,
+      instance.config,
+      instance.enabled,
+      instance.updatedAt,
+      { immediate: true }
+    );
     await copyTextToClipboard(url);
     setCopied(true);
     showToast("Overlay URL copied!");
     window.setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleOpenClick = () => {
+    sendOverlayConfigUpdate(
+      instance.id,
+      instance.config,
+      instance.enabled,
+      instance.updatedAt,
+      { immediate: true }
+    );
   };
 
   return (
@@ -111,7 +131,7 @@ export function OverlayUrlCard({
           {url}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap shrink-0 items-center gap-2">
           <button
             type="button"
             onClick={handleCopy}
@@ -129,11 +149,24 @@ export function OverlayUrlCard({
             href={url}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={handleOpenClick}
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3.5 py-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/25 hover:bg-white/[0.08] hover:text-white whitespace-nowrap"
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Open Overlay</span>
           </a>
+
+          {onTestRealtime && (
+            <button
+              type="button"
+              onClick={onTestRealtime}
+              title="Send temporary 72px font test via WebSocket without saving permanent test data"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.03] px-3.5 py-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-emerald-500/40 hover:bg-emerald-500/12 hover:text-emerald-200 whitespace-nowrap cursor-pointer"
+            >
+              <Radio className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+              <span>Test Realtime</span>
+            </button>
+          )}
         </div>
       </div>
 

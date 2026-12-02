@@ -15,6 +15,7 @@ import { resolveOverlayRenderer } from "../components/overlays/renderer/resolveO
 import { copyTextToClipboard } from "../components/overlays/OverlayUrlCard";
 import { useStreamWorkspace } from "../context/StreamWorkspaceContext";
 import { getOverlayStyleById } from "../data/overlayStyles";
+import { sendOverlayConfigUpdate } from "../services/overlayRealtime";
 import { overlayStorage } from "../services/overlayStorage";
 import { OverlayInstance, OverlayInstanceType } from "../types/overlay";
 import { OverlayConfig } from "../types/stream";
@@ -88,9 +89,18 @@ export function OverlayInstancesPage() {
   };
 
   const handleToggleEnabled = (instance: OverlayInstance) => {
-    overlayStorage.updateOverlayInstance(instance.id, {
+    const updated = overlayStorage.updateOverlayInstance(instance.id, {
       enabled: !instance.enabled,
     });
+    if (updated) {
+      sendOverlayConfigUpdate(
+        updated.id,
+        updated.config,
+        updated.enabled,
+        updated.updatedAt,
+        { immediate: true }
+      );
+    }
     refreshInstances();
     showToast(
       `${instance.name} ${!instance.enabled ? "enabled" : "disabled"}`
@@ -104,6 +114,13 @@ export function OverlayInstancesPage() {
   };
 
   const handleCopyUrl = async (instance: OverlayInstance) => {
+    sendOverlayConfigUpdate(
+      instance.id,
+      instance.config,
+      instance.enabled,
+      instance.updatedAt,
+      { immediate: true }
+    );
     const url = generateOverlayUrl(instance.type, instance.id);
     await copyTextToClipboard(url);
     showToast("Overlay URL copied!");

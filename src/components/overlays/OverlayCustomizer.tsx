@@ -174,8 +174,8 @@ export function OverlayCustomizer({
                     <input
                       id="cust-font-size"
                       type="number"
-                      min={14}
-                      max={56}
+                      min={12}
+                      max={120}
                       value={config.typography.fontSize}
                       onChange={(e) =>
                         onChange((prev) => ({

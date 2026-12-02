@@ -114,7 +114,7 @@ export function OverlayAlertRenderer({
     : 700;
   const scaledFontSize = compact
     ? 13
-    : Math.max(16, Math.min(44, config?.typography.fontSize ?? 26));
+    : Math.max(12, Math.min(120, config?.typography.fontSize ?? 26));
 
   const variantClasses: Record<OverlayStyle["variant"], string> = {
     minimal: "rounded-lg border border-white/15 shadow-lg",

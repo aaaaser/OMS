@@ -17,7 +17,7 @@ export function generateOverlayId(): string {
 
 export const LOCAL_OVERLAY_HOSTNAME = "oms.local";
 export const LOCAL_OVERLAY_HOST_IP = "127.0.0.1";
-export const DEFAULT_LOCAL_OVERLAY_URL = "http://oms.local:5173";
+export const DEFAULT_LOCAL_OVERLAY_URL = "http://oms.local:3000";
 
 export function getOverlayBaseUrl(): string {
   const envBase = import.meta.env.VITE_OVERLAY_BASE_URL as string | undefined;

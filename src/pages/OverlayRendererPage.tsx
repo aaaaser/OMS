@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { resolveOverlayRenderer } from "../components/overlays/renderer/resolveOverlayRenderer";
+import { subscribeOverlay } from "../services/overlayRealtime";
 import { overlayStorage } from "../services/overlayStorage";
 import { OverlayInstance, OverlayInstanceType } from "../types/overlay";
 
@@ -11,7 +12,7 @@ type OverlayRendererPageProps = {
 /**
  * Standalone Browser Source Renderer.
  * Renders ONLY the configured overlay on a transparent canvas without
- * Dashboard, Sidebar, Header, Editor, or Debug elements.
+ * Dashboard, Sidebar, Header, Editor, Status, or Debug elements.
  */
 export function OverlayRendererPage({ type }: OverlayRendererPageProps) {
   const { id } = useParams<{ id: string }>();
@@ -35,12 +36,13 @@ export function OverlayRendererPage({ type }: OverlayRendererPageProps) {
     };
   }, []);
 
-  // Load latest instance configuration and listen for cross-tab storage updates
+  // Load initial configuration from storage + listen for same-browser storage & realtime WebSocket updates
   useEffect(() => {
     if (!id) {
       setInstance(null);
       return;
     }
+
     setInstance(overlayStorage.getOverlayInstance(id));
 
     const handleStorageChange = (e: StorageEvent) => {
@@ -50,8 +52,36 @@ export function OverlayRendererPage({ type }: OverlayRendererPageProps) {
     };
 
     window.addEventListener("storage", handleStorageChange);
-    return () => window.removeEventListener("storage", handleStorageChange);
-  }, [id]);
+
+    const unsubscribeRealtime = subscribeOverlay(id, (msg) => {
+      setInstance((prev) => {
+        const now = msg.updatedAt ?? new Date().toISOString();
+        if (prev && prev.id === msg.overlayId) {
+          return {
+            ...prev,
+            config: msg.config,
+            enabled: msg.enabled !== undefined ? msg.enabled : prev.enabled,
+            updatedAt: now,
+          };
+        }
+        // Hydrate cleanly if opened in an isolated Browser Source (e.g. OBS / TikTok LIVE Studio)
+        return {
+          id: msg.overlayId,
+          type,
+          name: type,
+          config: msg.config,
+          enabled: msg.enabled !== undefined ? msg.enabled : true,
+          createdAt: now,
+          updatedAt: now,
+        };
+      });
+    });
+
+    return () => {
+      window.removeEventListener("storage", handleStorageChange);
+      unsubscribeRealtime();
+    };
+  }, [id, type]);
 
   // Safe empty transparent output if instance doesn't exist, type mismatches, or disabled
   if (!instance || instance.type !== type || !instance.enabled) {

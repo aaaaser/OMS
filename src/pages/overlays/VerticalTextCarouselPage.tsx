@@ -1,10 +1,14 @@
 import { ChevronRight, Power } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { OverlayUrlCard } from "../../components/overlays/OverlayUrlCard";
 import { VerticalTextCarouselEditor } from "../../components/overlays/vertical-text-carousel/VerticalTextCarouselEditor";
 import { VerticalTextCarouselPreview } from "../../components/overlays/vertical-text-carousel/VerticalTextCarouselPreview";
 import { useStreamWorkspace } from "../../context/StreamWorkspaceContext";
+import {
+  sendOverlayConfigUpdate,
+  SendRealtimeOptions,
+} from "../../services/overlayRealtime";
 import { overlayStorage } from "../../services/overlayStorage";
 import {
   DEFAULT_VERTICAL_CAROUSEL_CONFIG,
@@ -63,6 +67,7 @@ export function VerticalTextCarouselPage() {
   );
   const [isPlaying, setIsPlaying] = useState(true);
   const [virtualStep, setVirtualStep] = useState(0);
+  const realtimeTestTimerRef = useRef<number | null>(null);
 
   const refreshInstancesList = useCallback(() => {
     setAllInstancesOfType(
@@ -75,16 +80,41 @@ export function VerticalTextCarouselPage() {
     setActiveInstance(resolved);
     setConfig(normalizeCarouselConfig(resolved));
     refreshInstancesList();
+    sendOverlayConfigUpdate(
+      resolved.id,
+      resolved.config,
+      resolved.enabled,
+      resolved.updatedAt,
+      { immediate: true }
+    );
   }, [requestedInstanceId, refreshInstancesList]);
 
+  useEffect(() => {
+    return () => {
+      if (realtimeTestTimerRef.current) {
+        window.clearTimeout(realtimeTestTimerRef.current);
+      }
+    };
+  }, []);
+
   const persistConfig = useCallback(
-    (nextConfig: VerticalTextCarouselConfig) => {
+    (
+      nextConfig: VerticalTextCarouselConfig,
+      realtimeOptions?: SendRealtimeOptions
+    ) => {
       const updated = overlayStorage.updateOverlayInstance(activeInstance.id, {
         config: nextConfig as unknown as Record<string, unknown>,
       });
       if (updated) {
         setActiveInstance(updated);
         refreshInstancesList();
+        sendOverlayConfigUpdate(
+          updated.id,
+          updated.config,
+          updated.enabled,
+          updated.updatedAt,
+          realtimeOptions
+        );
       }
       overlayStorage.saveVerticalTextCarousel(nextConfig);
     },
@@ -96,20 +126,24 @@ export function VerticalTextCarouselPage() {
   ) => {
     setConfig((prev) => {
       const next = updater(prev);
-      persistConfig(next);
+      persistConfig(next, { debounceMs: 180 });
       return next;
     });
   };
 
   const handleApplyPreset = (preset: VerticalTextCarouselPreset) => {
-    handleUpdate((prev) => ({
-      ...prev,
-      animation: { ...prev.animation, ...preset.patch.animation },
-      typography: { ...prev.typography, ...preset.patch.typography },
-      colors: { ...prev.colors, ...preset.patch.colors },
-      effects: { ...prev.effects, ...preset.patch.effects },
-      background: { ...prev.background, ...preset.patch.background },
-    }));
+    setConfig((prev) => {
+      const next: VerticalTextCarouselConfig = {
+        ...prev,
+        animation: { ...prev.animation, ...preset.patch.animation },
+        typography: { ...prev.typography, ...preset.patch.typography },
+        colors: { ...prev.colors, ...preset.patch.colors },
+        effects: { ...prev.effects, ...preset.patch.effects },
+        background: { ...prev.background, ...preset.patch.background },
+      };
+      persistConfig(next, { immediate: true });
+      return next;
+    });
     showToast(`Applied "${preset.name}" preset`);
   };
 
@@ -118,14 +152,14 @@ export function VerticalTextCarouselPage() {
       showToast("Minimal 3 dan maksimal 10 text items diperlukan.");
       return;
     }
-    persistConfig(config);
+    persistConfig(config, { immediate: true });
     showToast("Vertical Text Carousel configuration saved");
   };
 
   const handleResetDefaults = () => {
     const fresh = structuredClone(DEFAULT_VERTICAL_CAROUSEL_CONFIG);
     setConfig(fresh);
-    persistConfig(fresh);
+    persistConfig(fresh, { immediate: true });
     setVirtualStep(0);
     setIsPlaying(true);
     showToast("Reset Vertical Text Carousel to defaults");
@@ -155,6 +189,13 @@ export function VerticalTextCarouselPage() {
     if (updated) {
       setActiveInstance(updated);
       refreshInstancesList();
+      sendOverlayConfigUpdate(
+        updated.id,
+        updated.config,
+        updated.enabled,
+        updated.updatedAt,
+        { immediate: true }
+      );
     }
     showToast(
       `${activeInstance.name} ${nextEnabled ? "enabled" : "disabled"}`
@@ -174,10 +215,49 @@ export function VerticalTextCarouselPage() {
     refreshInstancesList();
     setActiveInstance(created);
     setConfig(normalizeCarouselConfig(created));
+    sendOverlayConfigUpdate(
+      created.id,
+      created.config,
+      created.enabled,
+      created.updatedAt,
+      { immediate: true }
+    );
     const next = new URLSearchParams(searchParams);
     next.set("instanceId", created.id);
     setSearchParams(next);
     showToast(`Created "${created.name}"`);
+  };
+
+  const handleTestRealtime = () => {
+    if (realtimeTestTimerRef.current) {
+      window.clearTimeout(realtimeTestTimerRef.current);
+    }
+    const temporaryConfig: VerticalTextCarouselConfig = {
+      ...config,
+      typography: {
+        ...config.typography,
+        fontSize: 72,
+      },
+    };
+    sendOverlayConfigUpdate(
+      activeInstance.id,
+      temporaryConfig as unknown as Record<string, unknown>,
+      activeInstance.enabled,
+      new Date().toISOString(),
+      { immediate: true }
+    );
+    showToast("Sent temporary realtime test (72px) — restoring in 2.5s");
+
+    realtimeTestTimerRef.current = window.setTimeout(() => {
+      sendOverlayConfigUpdate(
+        activeInstance.id,
+        config as unknown as Record<string, unknown>,
+        activeInstance.enabled,
+        activeInstance.updatedAt,
+        { immediate: true }
+      );
+      realtimeTestTimerRef.current = null;
+    }, 2500);
   };
 
   return (
@@ -271,6 +351,7 @@ export function VerticalTextCarouselPage() {
             allInstancesOfType={allInstancesOfType}
             onSelectInstance={handleSelectInstance}
             onCreateNewInstance={handleCreateNewInstance}
+            onTestRealtime={handleTestRealtime}
           />
         </div>
 

@@ -78,7 +78,7 @@ function AlertInstanceRenderer({
       } ${POSITION_CLASSES[mergedConfig.position] ?? POSITION_CLASSES["Bottom Center"]}`}
     >
       <motion.div
-        key={`${instance.id}-${mergedConfig.styleId}-${instance.updatedAt}`}
+        key={`${instance.id}-${mergedConfig.styleId}`}
         initial={{ opacity: 0, y: 18, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}

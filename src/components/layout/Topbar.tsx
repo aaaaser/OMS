@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useStreamWorkspace } from "../../context/StreamWorkspaceContext";
 import { STREAM_ASSETS } from "../../data/mockData";
+import { useRealtimeStatus } from "../../services/overlayRealtime";
 
 type TopbarProps = {
   onOpenMobileMenu: () => void;
@@ -76,9 +77,11 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
   const navigate = useNavigate();
   const { settings } = useStreamWorkspace();
   const [avatarError, setAvatarError] = useState(false);
+  const realtimeStatus = useRealtimeStatus();
 
   const meta = ROUTE_META[location.pathname] ?? ROUTE_META["/"];
   const isOnline = settings.localServerStatus === "online";
+  const isRealtimeConnected = realtimeStatus === "connected";
 
   return (
     <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-white/[0.08] bg-[#0C0E14]/90 px-5 backdrop-blur-sm lg:px-7">
@@ -101,7 +104,41 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-4">
+      <div className="flex shrink-0 items-center gap-3">
+        <div
+          title="Realtime WebSocket configuration sync status"
+          className="hidden sm:inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-zinc-300 whitespace-nowrap shrink-0"
+        >
+          <span
+            className={`h-2 w-2 rounded-full ${
+              isRealtimeConnected
+                ? "bg-emerald-400"
+                : realtimeStatus === "connecting"
+                  ? "bg-amber-400"
+                  : "bg-zinc-500"
+            }`}
+            aria-hidden="true"
+          />
+          <span>
+            Realtime:{" "}
+            <span
+              className={
+                isRealtimeConnected
+                  ? "text-emerald-300"
+                  : realtimeStatus === "connecting"
+                    ? "text-amber-300"
+                    : "text-zinc-400"
+              }
+            >
+              {isRealtimeConnected
+                ? "Connected"
+                : realtimeStatus === "connecting"
+                  ? "Connecting"
+                  : "Disconnected"}
+            </span>
+          </span>
+        </div>
+
         <button
           type="button"
           onClick={() => navigate("/settings")}

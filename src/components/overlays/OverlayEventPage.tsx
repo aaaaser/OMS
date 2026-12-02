@@ -10,6 +10,10 @@ import {
   getOverlayStyleById,
   OVERLAY_STYLES_BY_EVENT,
 } from "../../data/overlayStyles";
+import {
+  sendOverlayConfigUpdate,
+  SendRealtimeOptions,
+} from "../../services/overlayRealtime";
 import { overlayStorage } from "../../services/overlayStorage";
 import { OverlayInstance } from "../../types/overlay";
 import {
@@ -84,6 +88,7 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
     useState<OverlayTriggerPayload | null>(null);
   const [triggerKey, setTriggerKey] = useState(0);
   const timerRef = useRef<number | null>(null);
+  const realtimeTestTimerRef = useRef<number | null>(null);
 
   const refreshInstancesList = useCallback(() => {
     setAllInstancesOfType(overlayStorage.getOverlayInstancesByType(eventType));
@@ -94,6 +99,13 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
     const resolved = resolveAlertInstance(eventType, requestedInstanceId);
     setActiveInstance(resolved);
     refreshInstancesList();
+    sendOverlayConfigUpdate(
+      resolved.id,
+      resolved.config,
+      resolved.enabled,
+      resolved.updatedAt,
+      { immediate: true }
+    );
   }, [eventType, requestedInstanceId, refreshInstancesList]);
 
   // Open customizer automatically if navigated with ?customize=1
@@ -113,6 +125,9 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
     return () => {
       if (timerRef.current) {
         window.clearTimeout(timerRef.current);
+      }
+      if (realtimeTestTimerRef.current) {
+        window.clearTimeout(realtimeTestTimerRef.current);
       }
     };
   }, [eventType]);
@@ -136,15 +151,25 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
 
   const persistInstanceConfig = (
     nextConfig: OverlayConfig,
-    nextEnabled?: boolean
+    nextEnabled?: boolean,
+    realtimeOptions?: SendRealtimeOptions
   ) => {
+    const resolvedEnabled =
+      nextEnabled !== undefined ? nextEnabled : activeInstance.enabled;
     const updated = overlayStorage.updateOverlayInstance(activeInstance.id, {
       config: nextConfig as unknown as Record<string, unknown>,
-      enabled: nextEnabled !== undefined ? nextEnabled : activeInstance.enabled,
+      enabled: resolvedEnabled,
     });
     if (updated) {
       setActiveInstance(updated);
       refreshInstancesList();
+      sendOverlayConfigUpdate(
+        updated.id,
+        updated.config,
+        updated.enabled,
+        updated.updatedAt,
+        realtimeOptions
+      );
     }
     if (isPrimaryInstance) {
       updateEventConfig(eventType, () => nextConfig);
@@ -160,7 +185,7 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
         color: style.defaultBgColor ?? config.background.color,
       },
     };
-    persistInstanceConfig(nextConfig);
+    persistInstanceConfig(nextConfig, undefined, { immediate: true });
     if (isPrimaryInstance) {
       selectEventStyle(eventType, style.id);
     } else {
@@ -179,7 +204,7 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
   const handleToggleEnabled = () => {
     const nextEnabled = !activeInstance.enabled;
     const nextConfig: OverlayConfig = { ...config, enabled: nextEnabled };
-    persistInstanceConfig(nextConfig, nextEnabled);
+    persistInstanceConfig(nextConfig, nextEnabled, { immediate: true });
     showToast(
       `${activeInstance.name} ${nextEnabled ? "enabled" : "disabled"}`
     );
@@ -189,14 +214,25 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
     updater: (prev: OverlayConfig) => OverlayConfig
   ) => {
     const nextConfig = updater(config);
-    persistInstanceConfig(nextConfig);
+    // Debounce continuous typing/slider updates to avoid excessive WS traffic
+    persistInstanceConfig(nextConfig, undefined, { debounceMs: 180 });
   };
 
   const handleSave = () => {
-    overlayStorage.updateOverlayInstance(activeInstance.id, {
+    const updated = overlayStorage.updateOverlayInstance(activeInstance.id, {
       config: config as unknown as Record<string, unknown>,
       enabled: activeInstance.enabled,
     });
+    if (updated) {
+      setActiveInstance(updated);
+      sendOverlayConfigUpdate(
+        updated.id,
+        updated.config,
+        updated.enabled,
+        updated.updatedAt,
+        { immediate: true }
+      );
+    }
     if (isPrimaryInstance) {
       saveEventConfig(eventType);
     } else {
@@ -207,7 +243,7 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
 
   const handleReset = () => {
     const fresh = structuredClone(DEFAULT_OVERLAY_CONFIGS[eventType]);
-    persistInstanceConfig(fresh, fresh.enabled);
+    persistInstanceConfig(fresh, fresh.enabled, { immediate: true });
     showToast(`Reset "${activeInstance.name}" to defaults`);
   };
 
@@ -221,10 +257,49 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
     const created = overlayStorage.createOverlayInstance(eventType);
     refreshInstancesList();
     setActiveInstance(created);
+    sendOverlayConfigUpdate(
+      created.id,
+      created.config,
+      created.enabled,
+      created.updatedAt,
+      { immediate: true }
+    );
     const next = new URLSearchParams(searchParams);
     next.set("instanceId", created.id);
     setSearchParams(next);
     showToast(`Created "${created.name}"`);
+  };
+
+  const handleTestRealtime = () => {
+    if (realtimeTestTimerRef.current) {
+      window.clearTimeout(realtimeTestTimerRef.current);
+    }
+    const temporaryConfig: OverlayConfig = {
+      ...config,
+      typography: {
+        ...config.typography,
+        fontSize: 72,
+      },
+    };
+    sendOverlayConfigUpdate(
+      activeInstance.id,
+      temporaryConfig as unknown as Record<string, unknown>,
+      activeInstance.enabled,
+      new Date().toISOString(),
+      { immediate: true }
+    );
+    showToast("Sent temporary realtime test (72px) — restoring in 2.5s");
+
+    realtimeTestTimerRef.current = window.setTimeout(() => {
+      sendOverlayConfigUpdate(
+        activeInstance.id,
+        config as unknown as Record<string, unknown>,
+        activeInstance.enabled,
+        activeInstance.updatedAt,
+        { immediate: true }
+      );
+      realtimeTestTimerRef.current = null;
+    }, 2500);
   };
 
   const handleTriggerTest = () => {
@@ -345,6 +420,7 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
         allInstancesOfType={allInstancesOfType}
         onSelectInstance={handleSelectInstance}
         onCreateNewInstance={handleCreateNewInstance}
+        onTestRealtime={handleTestRealtime}
       />
 
       {/* Style Library for this Event */}
