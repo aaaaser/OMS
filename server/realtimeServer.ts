@@ -1,11 +1,16 @@
 import type { Server as HttpServer } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import type {
+  OverlayAlertEventMessage,
   OverlayConfigUpdateMessage,
   RealtimeClientMessage,
   RealtimeServerMessage,
 } from "../src/types/realtime.ts";
-import type { OMSGiftEvent, TikTokConnectionState } from "../src/types/tiktok.ts";
+import type {
+  OMSEvent,
+  OMSGiftEvent,
+  TikTokConnectionState,
+} from "../src/types/tiktok.ts";
 
 function toChannelName(overlayId: string): string {
   return `overlay:${overlayId}`;
@@ -14,12 +19,14 @@ function toChannelName(overlayId: string): string {
 export class RealtimeBroker {
   private channels = new Map<string, Set<WebSocket>>();
   private clientChannels = new Map<WebSocket, Set<string>>();
+  private clientOverlayTypes = new Map<WebSocket, Map<string, string>>();
   private dashboardClients = new Set<WebSocket>();
   private latestConfigs = new Map<string, OverlayConfigUpdateMessage>();
   private latestTikTokState: TikTokConnectionState | null = null;
 
   handleConnection(ws: WebSocket): void {
     this.clientChannels.set(ws, new Set());
+    this.clientOverlayTypes.set(ws, new Map());
 
     ws.on("message", (raw) => {
       this.handleMessage(ws, raw.toString());
@@ -51,7 +58,11 @@ export class RealtimeBroker {
         const overlayId =
           typeof parsed.overlayId === "string" ? parsed.overlayId.trim() : "";
         if (!overlayId) return;
-        this.subscribe(ws, overlayId);
+        const overlayType =
+          typeof parsed.overlayType === "string"
+            ? parsed.overlayType.trim()
+            : undefined;
+        this.subscribe(ws, overlayId, overlayType);
         break;
       }
 
@@ -107,6 +118,63 @@ export class RealtimeBroker {
     }
   }
 
+  broadcastOverlayAlert(event: OMSEvent, targetOverlayId?: string): number {
+    let delivered = 0;
+
+    if (targetOverlayId) {
+      const channel = toChannelName(targetOverlayId);
+      const members = this.channels.get(channel);
+      if (!members || members.size === 0) return 0;
+
+      for (const client of members) {
+        if (client.readyState !== WebSocket.OPEN) continue;
+        const registeredType = this.clientOverlayTypes
+          .get(client)
+          ?.get(targetOverlayId);
+        if (registeredType && registeredType !== event.type) continue;
+
+        const payload: OverlayAlertEventMessage = {
+          type: "overlay-alert-event",
+          overlayId: targetOverlayId,
+          overlayType: event.type,
+          event,
+        };
+        client.send(JSON.stringify(payload));
+        delivered += 1;
+      }
+
+      if (delivered > 0) {
+        console.log(
+          `[WEBSOCKET] Sent ${event.type} alert to overlay:${targetOverlayId} (${delivered} socket${delivered === 1 ? "" : "s"})`
+        );
+      }
+      return delivered;
+    }
+
+    for (const [client, typeMap] of this.clientOverlayTypes.entries()) {
+      if (client.readyState !== WebSocket.OPEN) continue;
+      for (const [overlayId, overlayType] of typeMap.entries()) {
+        if (overlayType !== event.type) continue;
+
+        const payload: OverlayAlertEventMessage = {
+          type: "overlay-alert-event",
+          overlayId,
+          overlayType: event.type,
+          event,
+        };
+        client.send(JSON.stringify(payload));
+        delivered += 1;
+      }
+    }
+
+    if (delivered > 0) {
+      console.log(
+        `[WEBSOCKET] Broadcast ${event.type} alert to ${delivered} matching overlay channel(s)`
+      );
+    }
+    return delivered;
+  }
+
   broadcastDashboardEvent(event: OMSGiftEvent): void {
     if (this.dashboardClients.size === 0) return;
     const encoded = JSON.stringify({
@@ -134,7 +202,11 @@ export class RealtimeBroker {
     }
   }
 
-  private subscribe(ws: WebSocket, overlayId: string): void {
+  private subscribe(
+    ws: WebSocket,
+    overlayId: string,
+    overlayType?: string
+  ): void {
     const channel = toChannelName(overlayId);
     let members = this.channels.get(channel);
     if (!members) {
@@ -145,6 +217,14 @@ export class RealtimeBroker {
 
     const subs = this.clientChannels.get(ws);
     subs?.add(channel);
+
+    if (overlayType) {
+      this.clientOverlayTypes.get(ws)?.set(overlayId, overlayType);
+    }
+
+    console.log(
+      `[WEBSOCKET] Subscribed overlay:${overlayId}${overlayType ? ` (type=${overlayType})` : ""}`
+    );
 
     this.sendJson(ws, {
       type: "subscribed",
@@ -169,6 +249,7 @@ export class RealtimeBroker {
       }
     }
     this.clientChannels.get(ws)?.delete(channel);
+    this.clientOverlayTypes.get(ws)?.delete(overlayId);
   }
 
   private cleanupClient(ws: WebSocket): void {
@@ -186,6 +267,7 @@ export class RealtimeBroker {
       }
     }
     this.clientChannels.delete(ws);
+    this.clientOverlayTypes.delete(ws);
   }
 
   private broadcastToChannel(

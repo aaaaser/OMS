@@ -1,6 +1,6 @@
 import { UserNotFound, UserOffline } from "tiklive/core";
 import type {
-  OMSGiftEvent,
+  OMSEvent,
   TikTokConnectionState,
   TikTokConnectionStatus,
 } from "../../src/types/tiktok.ts";
@@ -10,9 +10,8 @@ import {
   type TikLiveAdapterHandle,
 } from "./TikLiveAdapter.ts";
 import {
-  normalizeGiftEvent,
+  normalizeTikLiveEvent,
   normalizeTikTokUsername,
-  shouldEmitGiftEvent,
 } from "./TikTokEventNormalizer.ts";
 import type { TikTokConnector, TikTokStatusListener } from "./types.ts";
 
@@ -334,17 +333,41 @@ export class TikTokLiveService implements TikTokConnector {
         resolveInitialForSeq();
       },
 
-      onGift: (rawGift) => {
+      onLiveEvent: (rawEvent) => {
         if (currentSeq !== this.connectionSeq || this.manualDisconnect) return;
-        if (!shouldEmitGiftEvent(rawGift)) return;
 
-        const normalized: OMSGiftEvent = normalizeGiftEvent(rawGift, "tiktok");
+        const normalized: OMSEvent | null = normalizeTikLiveEvent(
+          rawEvent,
+          "tiktok"
+        );
+        if (!normalized) return;
+
         const emitted = this.eventBus.emit(normalized);
-        if (emitted) {
-          console.log("[TIKTOK] Gift received");
-          console.log(
-            `[TIKTOK] @${normalized.username} sent ${normalized.giftName} x${normalized.quantity}`
-          );
+        if (!emitted) return;
+
+        switch (normalized.type) {
+          case "gift":
+            console.log(
+              `[TIKTOK EVENT] gift from @${normalized.username}: ${normalized.giftName} x${normalized.quantity}`
+            );
+            break;
+          case "comment":
+            console.log(
+              `[TIKTOK EVENT] comment from @${normalized.username}: "${normalized.comment.slice(0, 60)}"`
+            );
+            break;
+          case "like":
+            console.log(
+              `[TIKTOK EVENT] like from @${normalized.username} (+${normalized.count})`
+            );
+            break;
+          case "follow":
+          case "share":
+          case "subscribe":
+            console.log(
+              `[TIKTOK EVENT] ${normalized.type} from @${normalized.username}`
+            );
+            break;
         }
       },
 

@@ -61,6 +61,13 @@ function normalizeAlertConfig(
     typography: { ...base.typography, ...(raw.typography ?? {}) },
     background: { ...base.background, ...(raw.background ?? {}) },
     sound: { ...base.sound, ...(raw.sound ?? {}) },
+    ...(eventType === "comment"
+      ? {
+          maxComments: raw.maxComments === 10 ? 10 : 5,
+          showTimestamp:
+            typeof raw.showTimestamp === "boolean" ? raw.showTimestamp : true,
+        }
+      : {}),
   };
 }
 
@@ -310,6 +317,28 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
     triggerOverlayEvent(payload);
     setActivePayload(payload);
     setTriggerKey((k) => k + 1);
+
+    const testBody: Record<string, unknown> = {
+      type: eventType,
+      overlayId: activeInstance.id,
+      username: payload.username,
+    };
+    if (payload.type === "gift") {
+      testBody.giftName = payload.giftName;
+      testBody.quantity = payload.quantity;
+    } else if (payload.type === "comment") {
+      testBody.comment = payload.comment;
+    } else if (payload.type === "like") {
+      testBody.count = payload.count;
+    }
+
+    void fetch("/api/tiktok/test-event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(testBody),
+    }).catch(() => {
+      // Studio preview already updated locally if offline
+    });
 
     const durationMs = Math.max(1500, config.animation.duration * 1000);
     timerRef.current = window.setTimeout(() => {

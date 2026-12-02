@@ -4,6 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { registerAlertEngine } from "./server/events/AlertEngine.ts";
 import { omsEventBus } from "./server/events/OMSEventBus.ts";
 import {
   attachBrokerToHttpServer,
@@ -11,8 +12,19 @@ import {
   RealtimeBroker,
 } from "./server/realtimeServer.ts";
 import { TikTokLiveService } from "./server/tiktok/TikTokConnector.ts";
-import { normalizeGiftEvent } from "./server/tiktok/TikTokEventNormalizer.ts";
-import type { OMSGiftEvent } from "./src/types/tiktok.ts";
+import {
+  normalizeCommentEvent,
+  normalizeFollowEvent,
+  normalizeGiftEvent,
+  normalizeLikeEvent,
+  normalizeShareEvent,
+  normalizeSubscribeEvent,
+} from "./server/tiktok/TikTokEventNormalizer.ts";
+import type {
+  OMSEvent,
+  OMSEventType,
+  OMSGiftEvent,
+} from "./src/types/tiktok.ts";
 
 // Load .env.local first if present, then .env
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -39,7 +51,9 @@ async function startServer() {
   attachBrokerToHttpServer(broker, httpServer, "/ws");
   createStandaloneWsServer(broker, wsPort, wsHost);
 
-  // Stage 1: TikTok Connector -> OMSEventNormalizer -> OMSEventBus -> Logger & Dashboard ONLY (not Overlays)
+  // Register AlertEngine once so TikTok LIVE & test events flow to matching WebSocket overlays
+  registerAlertEngine(omsEventBus, broker);
+
   const tikTokService = new TikTokLiveService(omsEventBus, tikTokEnabled);
   const recentGiftEvents: OMSGiftEvent[] = [];
 
@@ -47,7 +61,8 @@ async function startServer() {
     broker.broadcastTikTokStatus(state);
   });
 
-  omsEventBus.on("gift", (event) => {
+  omsEventBus.on<OMSGiftEvent>("gift", (event) => {
+    if (event.type !== "gift") return;
     recentGiftEvents.unshift(event);
     if (recentGiftEvents.length > MAX_RECENT_GIFT_EVENTS) {
       recentGiftEvents.length = MAX_RECENT_GIFT_EVENTS;
@@ -123,6 +138,120 @@ async function startServer() {
       },
       "test"
     );
+
+    omsEventBus.emit(testEvent);
+    res.json({
+      event: testEvent,
+      state: tikTokService.getState(),
+    });
+  });
+
+  app.post("/api/tiktok/test-event", (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawType = typeof body.type === "string" ? body.type.trim() : "";
+    const validTypes: OMSEventType[] = [
+      "follow",
+      "comment",
+      "gift",
+      "like",
+      "share",
+      "subscribe",
+    ];
+    if (!validTypes.includes(rawType as OMSEventType)) {
+      res.status(400).json({ error: "Invalid test event type." });
+      return;
+    }
+
+    const eventType = rawType as OMSEventType;
+    const overlayId =
+      typeof body.overlayId === "string" && body.overlayId.trim()
+        ? body.overlayId.trim().slice(0, 80)
+        : undefined;
+    const rawUser =
+      typeof body.username === "string" && body.username.trim()
+        ? body.username.trim().slice(0, 32)
+        : "TestUser";
+
+    let testEvent: OMSEvent | null = null;
+    switch (eventType) {
+      case "gift": {
+        const giftName =
+          typeof body.giftName === "string" && body.giftName.trim()
+            ? body.giftName.trim().slice(0, 40)
+            : "Rose";
+        const quantity =
+          typeof body.quantity === "number" &&
+          Number.isFinite(body.quantity) &&
+          body.quantity > 0
+            ? Math.min(999, Math.round(body.quantity))
+            : 1;
+        testEvent = normalizeGiftEvent(
+          { uniqueId: rawUser, giftName, quantity },
+          "test",
+          overlayId
+        );
+        break;
+      }
+      case "comment": {
+        const comment =
+          typeof body.comment === "string" && body.comment.trim()
+            ? body.comment.trim().slice(0, 240)
+            : "Mantap stream-nya!";
+        testEvent = normalizeCommentEvent(
+          { uniqueId: rawUser, comment },
+          "test",
+          overlayId
+        );
+        break;
+      }
+      case "follow":
+        testEvent = normalizeFollowEvent(
+          { uniqueId: rawUser },
+          "test",
+          overlayId
+        );
+        break;
+      case "like": {
+        const count =
+          typeof body.count === "number" &&
+          Number.isFinite(body.count) &&
+          body.count > 0
+            ? Math.min(9999, Math.round(body.count))
+            : 25;
+        testEvent = normalizeLikeEvent(
+          { uniqueId: rawUser, count },
+          "test",
+          overlayId
+        );
+        break;
+      }
+      case "share":
+        testEvent = normalizeShareEvent(
+          { uniqueId: rawUser },
+          "test",
+          overlayId
+        );
+        break;
+      case "subscribe": {
+        const subMonth =
+          typeof body.subMonth === "number" &&
+          Number.isFinite(body.subMonth) &&
+          body.subMonth > 0
+            ? Math.min(120, Math.round(body.subMonth))
+            : 1;
+        testEvent = normalizeSubscribeEvent(
+          { uniqueId: rawUser, subMonth },
+          "test",
+          overlayId
+        );
+        break;
+      }
+    }
+
+    if (!testEvent) {
+      res.status(400).json({ error: "Unable to create test event." });
+      return;
+    }
 
     omsEventBus.emit(testEvent);
     res.json({

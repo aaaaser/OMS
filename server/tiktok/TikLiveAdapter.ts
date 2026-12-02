@@ -18,6 +18,10 @@ import {
 } from "tiklive/core";
 
 export type TikLiveGiftEvent = Extract<LiveEvent, { type: "gift" }>;
+export type TikLiveSupportedEvent = Extract<
+  LiveEvent,
+  { type: "gift" | "chat" | "follow" | "like" | "share" | "subscribe" }
+>;
 
 export interface TikLiveStreamCallbacks {
   onConnected: (info: {
@@ -25,7 +29,8 @@ export interface TikLiveStreamCallbacks {
     isLive: boolean;
     wsHost: string;
   }) => void;
-  onGift: (giftEvent: TikLiveGiftEvent) => void;
+  onLiveEvent?: (event: TikLiveSupportedEvent) => void;
+  onGift?: (giftEvent: TikLiveGiftEvent) => void;
   onStreamEnd: (reason: "streamEnd" | "offline") => void;
   onDisconnected: (detail?: string) => void;
   onError: (err: unknown) => void;
@@ -208,8 +213,19 @@ export function startTikLiveStream(
       }
 
       case "Event": {
-        if (event.event.type === "gift") {
-          callbacks.onGift(event.event);
+        const liveEvent = event.event;
+        if (
+          liveEvent.type === "gift" ||
+          liveEvent.type === "chat" ||
+          liveEvent.type === "follow" ||
+          liveEvent.type === "like" ||
+          liveEvent.type === "share" ||
+          liveEvent.type === "subscribe"
+        ) {
+          callbacks.onLiveEvent?.(liveEvent);
+          if (liveEvent.type === "gift") {
+            callbacks.onGift?.(liveEvent);
+          }
         }
         break;
       }

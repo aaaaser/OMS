@@ -546,6 +546,67 @@ export function OverlayCustomizer({
                   </select>
                 </div>
               </section>
+
+              {/* 7. Comment Feed Limit (only for Comment overlay) */}
+              {config.eventType === "comment" && (
+                <section className="space-y-3 border-t border-white/[0.07] pt-5">
+                  <h3 className="font-display text-xs font-semibold tracking-wider text-zinc-300 uppercase">
+                    Recent Comments
+                  </h3>
+
+                  <div>
+                    <span className="block text-xs font-medium text-zinc-400">
+                      Max Visible Comments
+                    </span>
+                    <div className="mt-1.5 grid grid-cols-2 gap-2">
+                      {([5, 10] as const).map((limit) => {
+                        const selected = (config.maxComments ?? 5) === limit;
+                        return (
+                          <button
+                            key={limit}
+                            type="button"
+                            onClick={() =>
+                              onChange((prev) => ({
+                                ...prev,
+                                maxComments: limit,
+                              }))
+                            }
+                            className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                              selected
+                                ? "border-[#7C5CFF] bg-[#7C5CFF]/20 text-white"
+                                : "border-white/12 bg-[#090A0F] text-zinc-400 hover:border-white/25 hover:text-zinc-200"
+                            }`}
+                          >
+                            {limit} Comments
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-xs font-medium text-zinc-400">
+                      Show Timestamp
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChange((prev) => ({
+                          ...prev,
+                          showTimestamp: !(prev.showTimestamp ?? true),
+                        }))
+                      }
+                      className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                        config.showTimestamp ?? true
+                          ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
+                          : "border-white/12 bg-white/[0.04] text-zinc-400"
+                      }`}
+                    >
+                      {(config.showTimestamp ?? true) ? "Visible" : "Hidden"}
+                    </button>
+                  </div>
+                </section>
+              )}
             </div>
 
             {/* Footer */}

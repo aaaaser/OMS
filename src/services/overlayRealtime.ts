@@ -6,12 +6,18 @@ import type {
   RealtimeServerMessage,
 } from "../types/realtime";
 
-import type { OMSGiftEvent, TikTokConnectionState } from "../types/tiktok";
+import type { OMSEvent, OMSGiftEvent, TikTokConnectionState } from "../types/tiktok";
 
 type UpdateListener = (message: OverlayConfigUpdateMessage) => void;
+type AlertEventListener = (event: OMSEvent) => void;
 type StatusListener = (status: RealtimeConnectionStatus) => void;
 type DashboardEventListener = (event: OMSGiftEvent) => void;
 type TikTokStatusListener = (state: TikTokConnectionState) => void;
+
+export type SubscribeOverlayOptions = {
+  overlayType?: string;
+  onAlertEvent?: AlertEventListener;
+};
 
 export type SendRealtimeOptions = {
   immediate?: boolean;
@@ -74,6 +80,8 @@ class OverlayRealtimeClient {
   private ws: WebSocket | null = null;
   private status: RealtimeConnectionStatus = "disconnected";
   private subscribers = new Map<string, Set<UpdateListener>>();
+  private alertSubscribers = new Map<string, Set<AlertEventListener>>();
+  private overlayTypes = new Map<string, string>();
   private dashboardEventListeners = new Set<DashboardEventListener>();
   private tikTokStatusListeners = new Set<TikTokStatusListener>();
   private statusListeners = new Set<StatusListener>();
@@ -158,7 +166,12 @@ class OverlayRealtimeClient {
 
       // Re-subscribe all active overlay channels
       for (const overlayId of this.subscribers.keys()) {
-        this.sendRaw({ type: "subscribe", overlayId });
+        const overlayType = this.overlayTypes.get(overlayId);
+        this.sendRaw({
+          type: "subscribe",
+          overlayId,
+          ...(overlayType ? { overlayType } : {}),
+        });
       }
 
       if (this.dashboardSubscribed) {
@@ -190,6 +203,20 @@ class OverlayRealtimeClient {
         if (listeners) {
           for (const listener of listeners) {
             listener(parsed);
+          }
+        }
+        return;
+      }
+
+      if (
+        parsed.type === "overlay-alert-event" &&
+        typeof parsed.overlayId === "string" &&
+        parsed.event
+      ) {
+        const listeners = this.alertSubscribers.get(parsed.overlayId);
+        if (listeners) {
+          for (const listener of listeners) {
+            listener(parsed.event);
           }
         }
         return;
@@ -257,7 +284,11 @@ class OverlayRealtimeClient {
     }, delay);
   }
 
-  subscribeOverlay(overlayId: string, onUpdate: UpdateListener): () => void {
+  subscribeOverlay(
+    overlayId: string,
+    onUpdate: UpdateListener,
+    options?: SubscribeOverlayOptions
+  ): () => void {
     const normalizedId = overlayId.trim();
     if (!normalizedId) {
       return () => {};
@@ -271,19 +302,51 @@ class OverlayRealtimeClient {
     }
     listeners.add(onUpdate);
 
+    if (options?.overlayType) {
+      this.overlayTypes.set(normalizedId, options.overlayType);
+    }
+
+    if (options?.onAlertEvent) {
+      let alertSet = this.alertSubscribers.get(normalizedId);
+      if (!alertSet) {
+        alertSet = new Set();
+        this.alertSubscribers.set(normalizedId, alertSet);
+      }
+      alertSet.add(options.onAlertEvent);
+    }
+
     this.connectOverlayRealtime();
 
     if (isFirstForChannel && this.ws?.readyState === WebSocket.OPEN) {
-      this.sendRaw({ type: "subscribe", overlayId: normalizedId });
+      const overlayType = this.overlayTypes.get(normalizedId);
+      this.sendRaw({
+        type: "subscribe",
+        overlayId: normalizedId,
+        ...(overlayType ? { overlayType } : {}),
+      });
     }
 
     return () => {
       const current = this.subscribers.get(normalizedId);
-      if (!current) return;
-      current.delete(onUpdate);
+      if (current) {
+        current.delete(onUpdate);
+        if (current.size === 0) {
+          this.subscribers.delete(normalizedId);
+        }
+      }
 
-      if (current.size === 0) {
-        this.subscribers.delete(normalizedId);
+      if (options?.onAlertEvent) {
+        const currentAlerts = this.alertSubscribers.get(normalizedId);
+        if (currentAlerts) {
+          currentAlerts.delete(options.onAlertEvent);
+          if (currentAlerts.size === 0) {
+            this.alertSubscribers.delete(normalizedId);
+          }
+        }
+      }
+
+      if (!this.subscribers.has(normalizedId)) {
+        this.overlayTypes.delete(normalizedId);
         if (this.ws?.readyState === WebSocket.OPEN) {
           this.sendRaw({ type: "unsubscribe", overlayId: normalizedId });
         }
@@ -432,8 +495,9 @@ export const connectOverlayRealtime = () =>
 
 export const subscribeOverlay = (
   overlayId: string,
-  onUpdate: UpdateListener
-) => overlayRealtime.subscribeOverlay(overlayId, onUpdate);
+  onUpdate: UpdateListener,
+  options?: SubscribeOverlayOptions
+) => overlayRealtime.subscribeOverlay(overlayId, onUpdate, options);
 
 export const sendOverlayConfigUpdate = (
   overlayId: string,

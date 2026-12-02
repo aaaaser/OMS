@@ -161,6 +161,8 @@ export const DEFAULT_OVERLAY_CONFIGS: Record<OverlayEventType, OverlayConfig> = 
       volume: 55,
       file: "Soft Pop.wav",
     },
+    maxComments: 5,
+    showTimestamp: true,
   },
   gift: {
     id: "cfg-gift",

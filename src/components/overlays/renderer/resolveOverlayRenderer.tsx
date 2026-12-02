@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import React from "react";
 import { DEFAULT_OVERLAY_CONFIGS, OVERLAY_EVENT_META } from "../../../data/overlayMockData";
 import { getOverlayStyleById, OVERLAY_STYLES_BY_EVENT } from "../../../data/overlayStyles";
@@ -14,14 +14,23 @@ import {
   OverlayConfig,
   OverlayEventType,
   OverlayPosition,
+  OverlayTriggerPayload,
 } from "../../../types/stream";
-import { OverlayAlertRenderer } from "../OverlayAlertRenderer";
+import type { OMSCommentEvent, OMSEvent } from "../../../types/tiktok";
+import {
+  CommentFeedRenderer,
+  getOverlayMotionVariants,
+  OverlayAlertRenderer,
+} from "../OverlayAlertRenderer";
 import { RunningTextRenderer } from "../running-text/RunningText";
 import { VerticalTextCarouselRenderer } from "../vertical-text-carousel/VerticalTextCarousel";
 
 export type OverlayRendererComponentProps = {
   instance: OverlayInstance;
   compact?: boolean;
+  liveMode?: boolean;
+  activeAlertEvent?: OMSEvent | null;
+  recentComments?: OMSCommentEvent[];
 };
 
 const POSITION_CLASSES: Record<OverlayPosition, string> = {
@@ -36,14 +45,59 @@ const POSITION_CLASSES: Record<OverlayPosition, string> = {
   "Bottom Right": "items-end justify-end",
 };
 
+function toTriggerPayload(event: OMSEvent): OverlayTriggerPayload {
+  switch (event.type) {
+    case "gift":
+      return {
+        type: "gift",
+        username: event.username,
+        giftName: event.giftName,
+        quantity: event.quantity,
+      };
+    case "comment":
+      return {
+        type: "comment",
+        username: event.username,
+        comment: event.comment,
+      };
+    case "follow":
+      return {
+        type: "follow",
+        username: event.username,
+      };
+    case "like":
+      return {
+        type: "like",
+        username: event.username,
+        count: event.count,
+      };
+    case "share":
+      return {
+        type: "share",
+        username: event.username,
+      };
+    case "subscribe":
+      return {
+        type: "subscribe",
+        username: event.username,
+      };
+  }
+}
+
 function AlertInstanceRenderer({
   instance,
   eventType,
   compact = false,
+  liveMode = false,
+  activeAlertEvent = null,
+  recentComments = [],
 }: {
   instance: OverlayInstance;
   eventType: OverlayEventType;
   compact?: boolean;
+  liveMode?: boolean;
+  activeAlertEvent?: OMSEvent | null;
+  recentComments?: OMSCommentEvent[];
 }) {
   if (!instance.enabled) {
     return <div className="h-full w-full bg-transparent" />;
@@ -60,6 +114,15 @@ function AlertInstanceRenderer({
     background: { ...fallbackCfg.background, ...(rawCfg.background ?? {}) },
     animation: { ...fallbackCfg.animation, ...(rawCfg.animation ?? {}) },
     sound: { ...fallbackCfg.sound, ...(rawCfg.sound ?? {}) },
+    ...(eventType === "comment"
+      ? {
+          maxComments: rawCfg.maxComments === 10 ? 10 : 5,
+          showTimestamp:
+            typeof rawCfg.showTimestamp === "boolean"
+              ? rawCfg.showTimestamp
+              : true,
+        }
+      : {}),
   };
 
   if (!mergedConfig.enabled) {
@@ -69,13 +132,77 @@ function AlertInstanceRenderer({
   const style =
     getOverlayStyleById(mergedConfig.styleId) ??
     OVERLAY_STYLES_BY_EVENT[eventType][0];
+
+  const positionClass =
+    POSITION_CLASSES[mergedConfig.position] ?? POSITION_CLASSES["Bottom Center"];
+
+  // Standalone Individual Overlay URL mode: start idle/transparent, NO automatic dummy data
+  if (liveMode) {
+    if (eventType === "comment") {
+      if (recentComments.length === 0) {
+        return <div className="h-full w-full bg-transparent" />;
+      }
+
+      return (
+        <div
+          className={`flex h-full w-full bg-transparent ${
+            compact ? "p-3" : "p-6 sm:p-10"
+          } ${positionClass}`}
+        >
+          <CommentFeedRenderer
+            style={style}
+            config={mergedConfig}
+            comments={recentComments}
+            compact={compact}
+          />
+        </div>
+      );
+    }
+
+    const motionSpec = getOverlayMotionVariants(
+      mergedConfig.animation.entrance,
+      mergedConfig.animation.exit
+    );
+    const livePayload =
+      activeAlertEvent && activeAlertEvent.type === eventType
+        ? toTriggerPayload(activeAlertEvent)
+        : null;
+
+    return (
+      <div
+        className={`flex h-full w-full bg-transparent ${
+          compact ? "p-3" : "p-6 sm:p-10"
+        } ${positionClass}`}
+      >
+        <AnimatePresence mode="wait">
+          {livePayload && activeAlertEvent && (
+            <motion.div
+              key={activeAlertEvent.id}
+              initial={motionSpec.initial}
+              animate={motionSpec.animate}
+              exit={motionSpec.exit}
+            >
+              <OverlayAlertRenderer
+                style={style}
+                config={mergedConfig}
+                payload={livePayload}
+                compact={compact}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    );
+  }
+
+  // Dashboard thumbnail / static preview mode
   const samplePayload = OVERLAY_EVENT_META[eventType].defaultSamplePayload;
 
   return (
     <div
       className={`flex h-full w-full bg-transparent ${
         compact ? "p-3" : "p-6 sm:p-10"
-      } ${POSITION_CLASSES[mergedConfig.position] ?? POSITION_CLASSES["Bottom Center"]}`}
+      } ${positionClass}`}
     >
       <motion.div
         key={`${instance.id}-${mergedConfig.styleId}`}

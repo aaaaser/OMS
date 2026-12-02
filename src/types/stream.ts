@@ -129,6 +129,8 @@ export type OverlayConfig = {
     volume: number;
     file?: string;
   };
+  maxComments?: 5 | 10;
+  showTimestamp?: boolean;
 };
 
 export type FollowEventData = {

@@ -27,6 +27,15 @@ export const overlayConfigService = {
         background: { ...fallback.background, ...(parsed.background ?? {}) },
         animation: { ...fallback.animation, ...(parsed.animation ?? {}) },
         sound: { ...fallback.sound, ...(parsed.sound ?? {}) },
+        ...(eventType === "comment"
+          ? {
+              maxComments: parsed.maxComments === 10 ? 10 : 5,
+              showTimestamp:
+                typeof parsed.showTimestamp === "boolean"
+                  ? parsed.showTimestamp
+                  : true,
+            }
+          : {}),
       };
     } catch {
       return fallback;
