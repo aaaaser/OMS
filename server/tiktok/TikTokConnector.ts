@@ -20,7 +20,94 @@ import type { TikTokConnector, TikTokStatusListener } from "./types.ts";
 
 const RECONNECT_DELAYS_MS = [1000, 2000, 5000, 10000];
 
-function sanitizeConnectionError(err: unknown): {
+const SENSITIVE_KEY_REGEX =
+  /cookie|set-cookie|session|token|oauth|api[_-]?key|secret|password|auth|credential|sid|ttwid|mstoken|x-tt-/i;
+const SKIPPED_INTERNAL_KEYS = new Set([
+  "request",
+  "req",
+  "res",
+  "socket",
+  "agent",
+  "client",
+  "_httpMessage",
+]);
+
+function redactSensitiveText(text: string): string {
+  return text
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]")
+    .replace(
+      /\b(sessionid|session_id|session|ttwid|msToken|api_key|apikey|apiKey|access_token|oauth_token|token|cookie|authorization|secret|password)\s*([=:])\s*([^\s&;,)'"]+)/gi,
+      "$1$2[REDACTED]"
+    );
+}
+
+function redactSensitiveValue(
+  value: unknown,
+  depth = 0,
+  seen = new WeakSet<object>()
+): unknown {
+  if (typeof value === "string") {
+    return redactSensitiveText(value);
+  }
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return value;
+  }
+  if (typeof value !== "object") {
+    return String(value);
+  }
+  if (depth >= 4) {
+    return "[MaxDepth]";
+  }
+  if (seen.has(value)) {
+    return "[Circular]";
+  }
+  seen.add(value);
+
+  if (Array.isArray(value)) {
+    return value
+      .slice(0, 20)
+      .map((item) => redactSensitiveValue(item, depth + 1, seen));
+  }
+
+  const out: Record<string, unknown> = {};
+
+  if (value instanceof Error) {
+    out.name = value.name;
+    out.message = redactSensitiveText(value.message);
+    if (value.stack) {
+      out.stack = redactSensitiveText(value.stack);
+    }
+    const errWithCause = value as Error & { cause?: unknown };
+    if (errWithCause.cause !== undefined) {
+      out.cause = redactSensitiveValue(errWithCause.cause, depth + 1, seen);
+    }
+  }
+
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (SKIPPED_INTERNAL_KEYS.has(key)) {
+      continue;
+    }
+    if (SENSITIVE_KEY_REGEX.test(key)) {
+      out[key] = "[REDACTED]";
+      continue;
+    }
+    out[key] = redactSensitiveValue(record[key], depth + 1, seen);
+  }
+
+  return out;
+}
+
+export function redactSensitiveError(err: unknown): unknown {
+  return redactSensitiveValue(err);
+}
+
+export function sanitizeConnectionError(err: unknown): {
   status: TikTokConnectionStatus;
   message: string;
 } {
@@ -36,22 +123,47 @@ function sanitizeConnectionError(err: unknown): {
       message: "Invalid TikTok username.",
     };
   }
-  const msg = err instanceof Error ? err.message : String(err ?? "");
-  const lower = msg.toLowerCase();
-  if (
-    lower.includes("offline") ||
-    lower.includes("not live") ||
-    lower.includes("room_id") ||
-    lower.includes("not currently live")
-  ) {
-    return {
-      status: "Offline",
-      message: "Creator is not live.",
-    };
+
+  if (err && typeof err === "object") {
+    const record = err as Record<string, unknown>;
+    if (record.exception instanceof UserOfflineError) {
+      return {
+        status: "Offline",
+        message: "Creator is not live.",
+      };
+    }
+    if (record.exception instanceof InvalidUniqueIdError) {
+      return {
+        status: "Error",
+        message: "Invalid TikTok username.",
+      };
+    }
   }
+
+  let rawMsg = "";
+  if (err instanceof Error) {
+    rawMsg = err.message;
+  } else if (err && typeof err === "object") {
+    const record = err as Record<string, unknown>;
+    if (record.exception instanceof Error && record.exception.message) {
+      rawMsg = record.info
+        ? `${String(record.info)}: ${record.exception.message}`
+        : record.exception.message;
+    } else if (typeof record.message === "string" && record.message) {
+      rawMsg = record.message;
+    } else if (typeof record.info === "string" && record.info) {
+      rawMsg = record.info;
+    } else {
+      rawMsg = String(err);
+    }
+  } else {
+    rawMsg = String(err ?? "");
+  }
+
+  const msg = redactSensitiveText(rawMsg).trim();
   return {
     status: "Error",
-    message: "Unable to connect to TikTok LIVE.",
+    message: msg || "Unable to connect to TikTok LIVE.",
   };
 }
 
@@ -163,7 +275,17 @@ export class TikTokLiveService implements TikTokConnector {
     const currentSeq = ++this.connectionSeq;
     this.teardownCurrentConnection();
 
-    console.log(`[TIKTOK] Connecting to @${username}...`);
+    const connectionOptions = {
+      processInitialData: false,
+      fetchRoomInfoOnConnect: true,
+      enableExtendedGiftInfo: true,
+    };
+
+    console.log(`[TIKTOK] Connecting to @${username}...`, {
+      username,
+      fetchRoomInfoOnConnect: connectionOptions.fetchRoomInfoOnConnect,
+      enableExtendedGiftInfo: connectionOptions.enableExtendedGiftInfo,
+    });
     this.setState({
       status: "Connecting",
       username,
@@ -171,11 +293,7 @@ export class TikTokLiveService implements TikTokConnector {
       connectedAt: null,
     });
 
-    const client = new TikTokLiveConnection(username, {
-      processInitialData: false,
-      fetchRoomInfoOnConnect: true,
-      enableExtendedGiftInfo: true,
-    });
+    const client = new TikTokLiveConnection(username, connectionOptions);
     this.connection = client;
 
     const onConnected = (connState: {
@@ -255,6 +373,7 @@ export class TikTokLiveService implements TikTokConnector {
 
     const onError = (err: unknown) => {
       if (currentSeq !== this.connectionSeq || this.manualDisconnect) return;
+      console.error("[TIKTOK] Raw error:", redactSensitiveError(err));
       const sanitized = sanitizeConnectionError(err);
       console.error(`[TIKTOK] ${sanitized.message}`);
       this.setState({
@@ -289,6 +408,7 @@ export class TikTokLiveService implements TikTokConnector {
       if (currentSeq !== this.connectionSeq || this.manualDisconnect) {
         return this.getState();
       }
+      console.error("[TIKTOK] Connection error:", redactSensitiveError(err));
       this.teardownCurrentConnection();
       const sanitized = sanitizeConnectionError(err);
       console.error(`[TIKTOK] ${sanitized.message}`);
