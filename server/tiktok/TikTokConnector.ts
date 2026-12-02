@@ -1,16 +1,14 @@
-import {
-  ControlEvent,
-  InvalidUniqueIdError,
-  TikTokLiveConnection,
-  UserOfflineError,
-  WebcastEvent,
-} from "tiktok-live-connector";
+import { UserNotFound, UserOffline } from "tiklive/core";
 import type {
   OMSGiftEvent,
   TikTokConnectionState,
   TikTokConnectionStatus,
 } from "../../src/types/tiktok.ts";
 import type { OMSEventBus } from "../events/OMSEventBus.ts";
+import {
+  startTikLiveStream,
+  type TikLiveAdapterHandle,
+} from "./TikLiveAdapter.ts";
 import {
   normalizeGiftEvent,
   normalizeTikTokUsername,
@@ -107,17 +105,23 @@ export function redactSensitiveError(err: unknown): unknown {
   return redactSensitiveValue(err);
 }
 
+function hasErrorTag(err: unknown, tag: string): boolean {
+  if (!err || typeof err !== "object") return false;
+  const record = err as Record<string, unknown>;
+  return record._tag === tag;
+}
+
 export function sanitizeConnectionError(err: unknown): {
   status: TikTokConnectionStatus;
   message: string;
 } {
-  if (err instanceof UserOfflineError) {
+  if (err instanceof UserOffline || hasErrorTag(err, "UserOffline")) {
     return {
       status: "Offline",
       message: "Creator is not live.",
     };
   }
-  if (err instanceof InvalidUniqueIdError) {
+  if (err instanceof UserNotFound || hasErrorTag(err, "UserNotFound")) {
     return {
       status: "Error",
       message: "Invalid TikTok username.",
@@ -126,13 +130,19 @@ export function sanitizeConnectionError(err: unknown): {
 
   if (err && typeof err === "object") {
     const record = err as Record<string, unknown>;
-    if (record.exception instanceof UserOfflineError) {
+    if (
+      record.exception instanceof UserOffline ||
+      hasErrorTag(record.exception, "UserOffline")
+    ) {
       return {
         status: "Offline",
         message: "Creator is not live.",
       };
     }
-    if (record.exception instanceof InvalidUniqueIdError) {
+    if (
+      record.exception instanceof UserNotFound ||
+      hasErrorTag(record.exception, "UserNotFound")
+    ) {
       return {
         status: "Error",
         message: "Invalid TikTok username.",
@@ -168,14 +178,15 @@ export function sanitizeConnectionError(err: unknown): {
 }
 
 export class TikTokLiveService implements TikTokConnector {
-  private connection: TikTokLiveConnection | null = null;
+  private activeStream: TikLiveAdapterHandle | null = null;
   private eventBus: OMSEventBus;
   private statusListeners = new Set<TikTokStatusListener>();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
   private manualDisconnect = false;
-  private cleanupHandlers: Array<() => void> = [];
   private connectionSeq = 0;
+  private pendingInitialResolve: ((state: TikTokConnectionState) => void) | null =
+    null;
 
   private state: TikTokConnectionState;
 
@@ -221,23 +232,24 @@ export class TikTokLiveService implements TikTokConnector {
     }
   }
 
-  private teardownCurrentConnection(): void {
-    for (const cleanup of this.cleanupHandlers) {
-      try {
-        cleanup();
-      } catch {
-        // Ignore cleanup errors
-      }
+  private resolvePendingInitial(): void {
+    if (this.pendingInitialResolve) {
+      const resolve = this.pendingInitialResolve;
+      this.pendingInitialResolve = null;
+      resolve(this.getState());
     }
-    this.cleanupHandlers = [];
+  }
 
-    if (this.connection) {
-      const target = this.connection;
-      this.connection = null;
+  private async teardownCurrentConnection(): Promise<void> {
+    this.resolvePendingInitial();
+
+    if (this.activeStream) {
+      const target = this.activeStream;
+      this.activeStream = null;
       try {
-        void target.disconnect();
+        await target.stop();
       } catch {
-        // Ignore disconnect errors during teardown
+        // Ignore adapter stop errors during teardown
       }
     }
   }
@@ -255,9 +267,12 @@ export class TikTokLiveService implements TikTokConnector {
     try {
       username = normalizeTikTokUsername(rawUsername);
     } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Invalid TikTok username.";
+      console.error("[TIKTOK] Invalid TikTok username.");
       this.setState({
         status: "Error",
-        error: err instanceof Error ? err.message : "Invalid TikTok username.",
+        error: msg,
       });
       return this.getState();
     }
@@ -273,19 +288,13 @@ export class TikTokLiveService implements TikTokConnector {
     username: string
   ): Promise<TikTokConnectionState> {
     const currentSeq = ++this.connectionSeq;
-    this.teardownCurrentConnection();
+    await this.teardownCurrentConnection();
 
-    const connectionOptions = {
-      processInitialData: false,
-      fetchRoomInfoOnConnect: true,
-      enableExtendedGiftInfo: true,
-    };
+    if (currentSeq !== this.connectionSeq || this.manualDisconnect) {
+      return this.getState();
+    }
 
-    console.log(`[TIKTOK] Connecting to @${username}...`, {
-      username,
-      fetchRoomInfoOnConnect: connectionOptions.fetchRoomInfoOnConnect,
-      enableExtendedGiftInfo: connectionOptions.enableExtendedGiftInfo,
-    });
+    console.log(`[TIKTOK] Connecting to @${username}...`);
     this.setState({
       status: "Connecting",
       username,
@@ -293,133 +302,127 @@ export class TikTokLiveService implements TikTokConnector {
       connectedAt: null,
     });
 
-    const client = new TikTokLiveConnection(username, connectionOptions);
-    this.connection = client;
-
-    const onConnected = (connState: {
-      roomInfo?: { data?: { status?: number } } | null;
-    }) => {
-      if (currentSeq !== this.connectionSeq || this.manualDisconnect) return;
-      this.reconnectAttempt = 0;
-      const now = new Date().toISOString();
-      const roomStatus = connState?.roomInfo?.data?.status;
-      const isLive = roomStatus === undefined || roomStatus === 2;
-
-      console.log("[TIKTOK] Connected");
-      if (isLive) {
-        console.log("[TIKTOK] LIVE detected");
+    const initialAttemptPromise = new Promise<TikTokConnectionState>(
+      (resolve) => {
+        this.pendingInitialResolve = resolve;
       }
+    );
 
-      this.setState({
-        status: isLive ? "LIVE" : "Connected",
-        username,
-        connectedAt: now,
-        error: null,
-      });
-    };
-
-    const onGift = (rawGift: unknown) => {
-      if (currentSeq !== this.connectionSeq || this.manualDisconnect) return;
-      if (!shouldEmitGiftEvent(rawGift)) return;
-
-      const normalized: OMSGiftEvent = normalizeGiftEvent(rawGift, "tiktok");
-      const emitted = this.eventBus.emit(normalized);
-      if (emitted) {
-        console.log("[TIKTOK] Gift received");
-        console.log(
-          `[TIKTOK] @${normalized.username} sent ${normalized.giftName} x${normalized.quantity}`
-        );
+    const resolveInitialForSeq = () => {
+      if (currentSeq === this.connectionSeq) {
+        this.resolvePendingInitial();
       }
     };
 
-    const onStreamEnd = () => {
-      if (currentSeq !== this.connectionSeq) return;
-      console.log("[TIKTOK] Stream ended (Creator offline)");
-      this.manualDisconnect = true;
-      this.clearReconnectTimer();
-      this.teardownCurrentConnection();
-      this.setState({
-        status: "Offline",
-        error: "Creator is not live.",
-        connectedAt: null,
-      });
-    };
+    const handle = startTikLiveStream(username, {
+      onConnected: ({ isLive }) => {
+        if (currentSeq !== this.connectionSeq || this.manualDisconnect) return;
+        this.reconnectAttempt = 0;
+        const now = new Date().toISOString();
 
-    const onDisconnected = () => {
-      if (currentSeq !== this.connectionSeq) return;
-      console.log("[TIKTOK] Disconnected");
-      const wasActive =
-        this.state.status === "LIVE" || this.state.status === "Connected";
-      this.teardownCurrentConnection();
+        console.log("[TIKTOK] Connected");
+        if (isLive) {
+          console.log("[TIKTOK] LIVE detected");
+        }
 
-      if (this.manualDisconnect) {
+        this.setState({
+          status: isLive ? "LIVE" : "Connected",
+          username,
+          connectedAt: now,
+          error: null,
+        });
+        resolveInitialForSeq();
+      },
+
+      onGift: (rawGift) => {
+        if (currentSeq !== this.connectionSeq || this.manualDisconnect) return;
+        if (!shouldEmitGiftEvent(rawGift)) return;
+
+        const normalized: OMSGiftEvent = normalizeGiftEvent(rawGift, "tiktok");
+        const emitted = this.eventBus.emit(normalized);
+        if (emitted) {
+          console.log("[TIKTOK] Gift received");
+          console.log(
+            `[TIKTOK] @${normalized.username} sent ${normalized.giftName} x${normalized.quantity}`
+          );
+        }
+      },
+
+      onStreamEnd: () => {
+        if (currentSeq !== this.connectionSeq) return;
+        console.log("[TIKTOK] Creator is not live.");
+        this.manualDisconnect = true;
+        this.clearReconnectTimer();
+        this.activeStream = null;
+        this.setState({
+          status: "Offline",
+          error: "Creator is not live.",
+          connectedAt: null,
+        });
+        resolveInitialForSeq();
+      },
+
+      onDisconnected: () => {
+        if (currentSeq !== this.connectionSeq) return;
+        console.log("[TIKTOK] Disconnected");
+        const wasActive =
+          this.state.status === "LIVE" || this.state.status === "Connected";
+        this.activeStream = null;
+
+        if (this.manualDisconnect) {
+          this.setState({
+            status: "Disconnected",
+            connectedAt: null,
+            error: null,
+          });
+          resolveInitialForSeq();
+          return;
+        }
+
         this.setState({
           status: "Disconnected",
           connectedAt: null,
-          error: null,
         });
-        return;
-      }
+        resolveInitialForSeq();
 
-      this.setState({
-        status: "Disconnected",
-        connectedAt: null,
-      });
+        if (wasActive && this.state.username) {
+          this.scheduleReconnect(this.state.username);
+        }
+      },
 
-      if (wasActive && this.state.username) {
-        this.scheduleReconnect(this.state.username);
-      }
-    };
+      onError: (err) => {
+        if (currentSeq !== this.connectionSeq || this.manualDisconnect) return;
+        const sanitized = sanitizeConnectionError(err);
+        if (sanitized.status === "Offline") {
+          console.log("[TIKTOK] Creator is not live.");
+        } else if (sanitized.message === "Invalid TikTok username.") {
+          console.error("[TIKTOK] Invalid TikTok username.");
+        } else {
+          console.error(
+            "[TIKTOK] Connection error:",
+            redactSensitiveError(err)
+          );
+          console.error(`[TIKTOK] ${sanitized.message}`);
+        }
 
-    const onError = (err: unknown) => {
-      if (currentSeq !== this.connectionSeq || this.manualDisconnect) return;
-      console.error("[TIKTOK] Raw error:", redactSensitiveError(err));
-      const sanitized = sanitizeConnectionError(err);
-      console.error(`[TIKTOK] ${sanitized.message}`);
-      this.setState({
-        status: sanitized.status,
-        error: sanitized.message,
-      });
-    };
+        this.activeStream = null;
+        this.setState({
+          status: sanitized.status,
+          error: sanitized.message,
+          connectedAt: null,
+        });
+        resolveInitialForSeq();
+      },
+    });
 
-    client.on(ControlEvent.CONNECTED, onConnected);
-    client.on(WebcastEvent.GIFT, onGift);
-    client.on(WebcastEvent.STREAM_END, onStreamEnd);
-    client.on(ControlEvent.DISCONNECTED, onDisconnected);
-    client.on(ControlEvent.ERROR, onError);
-
-    this.cleanupHandlers = [
-      () => client.off(ControlEvent.CONNECTED, onConnected),
-      () => client.off(WebcastEvent.GIFT, onGift),
-      () => client.off(WebcastEvent.STREAM_END, onStreamEnd),
-      () => client.off(ControlEvent.DISCONNECTED, onDisconnected),
-      () => client.off(ControlEvent.ERROR, onError),
-    ];
-
-    try {
-      const connState = await client.connect();
-      if (currentSeq !== this.connectionSeq || this.manualDisconnect) {
-        return this.getState();
-      }
-      if (this.state.status === "Connecting") {
-        onConnected(connState);
-      }
-    } catch (err) {
-      if (currentSeq !== this.connectionSeq || this.manualDisconnect) {
-        return this.getState();
-      }
-      console.error("[TIKTOK] Connection error:", redactSensitiveError(err));
-      this.teardownCurrentConnection();
-      const sanitized = sanitizeConnectionError(err);
-      console.error(`[TIKTOK] ${sanitized.message}`);
-      this.setState({
-        status: sanitized.status,
-        error: sanitized.message,
-        connectedAt: null,
-      });
+    if (currentSeq === this.connectionSeq && !this.manualDisconnect) {
+      this.activeStream = handle;
+    } else {
+      void handle.stop();
+      resolveInitialForSeq();
     }
 
-    return this.getState();
+    return initialAttemptPromise;
   }
 
   private scheduleReconnect(username: string): void {
@@ -446,7 +449,7 @@ export class TikTokLiveService implements TikTokConnector {
     this.manualDisconnect = true;
     this.connectionSeq += 1;
     this.clearReconnectTimer();
-    this.teardownCurrentConnection();
+    await this.teardownCurrentConnection();
 
     console.log("[TIKTOK] Disconnected");
     this.setState({

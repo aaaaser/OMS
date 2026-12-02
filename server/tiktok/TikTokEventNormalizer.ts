@@ -37,6 +37,12 @@ function pickNumber(...values: unknown[]): number | null {
 
 export function shouldEmitGiftEvent(raw: unknown): boolean {
   const msg = asRecord(raw);
+
+  // tiklive GiftEvent exposes `streaking: boolean` (only emit final streak event)
+  if (typeof msg.streaking === "boolean") {
+    return !msg.streaking;
+  }
+
   const gift = asRecord(msg.gift);
   const giftDetails = asRecord(msg.giftDetails);
   const extendedGiftInfo = asRecord(msg.extendedGiftInfo);
