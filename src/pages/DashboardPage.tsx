@@ -3,6 +3,7 @@ import { ActiveOverlayCard } from "../components/dashboard/ActiveOverlayCard";
 import { QuickActions } from "../components/dashboard/QuickActions";
 import { RecentEvents } from "../components/dashboard/RecentEvents";
 import { StatCard } from "../components/dashboard/StatCard";
+import { TikTokConnectionCard } from "../components/dashboard/TikTokConnectionCard";
 import { useStreamWorkspace } from "../context/StreamWorkspaceContext";
 
 export function DashboardPage() {
@@ -70,6 +71,9 @@ export function DashboardPage() {
           tone={isServerOnline ? "success" : "muted"}
         />
       </section>
+
+      {/* TikTok LIVE Connection */}
+      <TikTokConnectionCard />
 
       {/* Active Overlay + Recent Events */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">

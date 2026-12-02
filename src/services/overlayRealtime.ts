@@ -6,8 +6,12 @@ import type {
   RealtimeServerMessage,
 } from "../types/realtime";
 
+import type { OMSGiftEvent, TikTokConnectionState } from "../types/tiktok";
+
 type UpdateListener = (message: OverlayConfigUpdateMessage) => void;
 type StatusListener = (status: RealtimeConnectionStatus) => void;
+type DashboardEventListener = (event: OMSGiftEvent) => void;
+type TikTokStatusListener = (state: TikTokConnectionState) => void;
 
 export type SendRealtimeOptions = {
   immediate?: boolean;
@@ -70,6 +74,8 @@ class OverlayRealtimeClient {
   private ws: WebSocket | null = null;
   private status: RealtimeConnectionStatus = "disconnected";
   private subscribers = new Map<string, Set<UpdateListener>>();
+  private dashboardEventListeners = new Set<DashboardEventListener>();
+  private tikTokStatusListeners = new Set<TikTokStatusListener>();
   private statusListeners = new Set<StatusListener>();
   private debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private pendingQueuedMessages = new Map<string, OverlayConfigUpdateMessage>();
@@ -77,6 +83,7 @@ class OverlayRealtimeClient {
   private reconnectAttempt = 0;
   private candidateIndex = 0;
   private activeHolders = 0;
+  private dashboardSubscribed = false;
   private intentionallyClosed = false;
 
   getStatus(): RealtimeConnectionStatus {
@@ -154,6 +161,10 @@ class OverlayRealtimeClient {
         this.sendRaw({ type: "subscribe", overlayId });
       }
 
+      if (this.dashboardSubscribed) {
+        this.sendRaw({ type: "subscribe-dashboard" });
+      }
+
       // Flush any updates queued while disconnected
       for (const msg of this.pendingQueuedMessages.values()) {
         this.sendRaw(msg);
@@ -169,8 +180,9 @@ class OverlayRealtimeClient {
         return;
       }
 
+      if (!parsed || typeof parsed !== "object") return;
+
       if (
-        parsed &&
         parsed.type === "overlay-config-update" &&
         typeof parsed.overlayId === "string"
       ) {
@@ -179,6 +191,20 @@ class OverlayRealtimeClient {
           for (const listener of listeners) {
             listener(parsed);
           }
+        }
+        return;
+      }
+
+      if (parsed.type === "oms-event" && parsed.event) {
+        for (const listener of this.dashboardEventListeners) {
+          listener(parsed.event);
+        }
+        return;
+      }
+
+      if (parsed.type === "tiktok-status" && parsed.state) {
+        for (const listener of this.tikTokStatusListeners) {
+          listener(parsed.state);
         }
       }
     };
@@ -193,7 +219,12 @@ class OverlayRealtimeClient {
       }
       this.setStatus("disconnected");
 
-      if (!this.intentionallyClosed && (this.subscribers.size > 0 || this.activeHolders > 0)) {
+      if (
+        !this.intentionallyClosed &&
+        (this.subscribers.size > 0 ||
+          this.activeHolders > 0 ||
+          this.dashboardSubscribed)
+      ) {
         this.scheduleReconnect(candidates.length);
       }
     };
@@ -215,7 +246,12 @@ class OverlayRealtimeClient {
 
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
-      if (!this.intentionallyClosed && (this.subscribers.size > 0 || this.activeHolders > 0)) {
+      if (
+        !this.intentionallyClosed &&
+        (this.subscribers.size > 0 ||
+          this.activeHolders > 0 ||
+          this.dashboardSubscribed)
+      ) {
         this.connectOverlayRealtime();
       }
     }, delay);
@@ -253,8 +289,54 @@ class OverlayRealtimeClient {
         }
       }
 
-      if (this.subscribers.size === 0 && this.activeHolders === 0) {
+      if (
+        this.subscribers.size === 0 &&
+        this.activeHolders === 0 &&
+        !this.dashboardSubscribed
+      ) {
         this.disconnectOverlayRealtime();
+      }
+    };
+  }
+
+  subscribeDashboardFeed(handlers: {
+    onGiftEvent?: DashboardEventListener;
+    onTikTokStatus?: TikTokStatusListener;
+  }): () => void {
+    if (handlers.onGiftEvent) {
+      this.dashboardEventListeners.add(handlers.onGiftEvent);
+    }
+    if (handlers.onTikTokStatus) {
+      this.tikTokStatusListeners.add(handlers.onTikTokStatus);
+    }
+
+    const wasSubscribed = this.dashboardSubscribed;
+    this.dashboardSubscribed = true;
+    this.connectOverlayRealtime();
+
+    if (!wasSubscribed && this.ws?.readyState === WebSocket.OPEN) {
+      this.sendRaw({ type: "subscribe-dashboard" });
+    }
+
+    return () => {
+      if (handlers.onGiftEvent) {
+        this.dashboardEventListeners.delete(handlers.onGiftEvent);
+      }
+      if (handlers.onTikTokStatus) {
+        this.tikTokStatusListeners.delete(handlers.onTikTokStatus);
+      }
+
+      if (
+        this.dashboardEventListeners.size === 0 &&
+        this.tikTokStatusListeners.size === 0
+      ) {
+        this.dashboardSubscribed = false;
+        if (this.ws?.readyState === WebSocket.OPEN) {
+          this.sendRaw({ type: "unsubscribe-dashboard" });
+        }
+        if (this.subscribers.size === 0 && this.activeHolders === 0) {
+          this.disconnectOverlayRealtime();
+        }
       }
     };
   }
@@ -370,6 +452,11 @@ export const sendOverlayConfigUpdate = (
 
 export const disconnectOverlayRealtime = () =>
   overlayRealtime.disconnectOverlayRealtime();
+
+export const subscribeDashboardFeed = (handlers: {
+  onGiftEvent?: DashboardEventListener;
+  onTikTokStatus?: TikTokStatusListener;
+}) => overlayRealtime.subscribeDashboardFeed(handlers);
 
 export function useRealtimeStatus(): RealtimeConnectionStatus {
   const [status, setStatus] = useState<RealtimeConnectionStatus>(() =>

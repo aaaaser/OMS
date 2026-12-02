@@ -27,6 +27,7 @@
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "react-router-dom": "^7.18.7",
+    "tiktok-live-connector": "^2.5.0",
     "vite": "^8.3.0",
     "ws": "^8.23.1"
   },

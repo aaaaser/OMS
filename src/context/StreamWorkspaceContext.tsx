@@ -1,4 +1,11 @@
-import React, { createContext, useContext, useMemo, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { DASHBOARD_METRICS } from "../data/mockData";
 import { getOverlayStyleById } from "../data/overlayStyles";
 import { eventService } from "../services/eventService";
@@ -16,6 +23,7 @@ import {
   ServerStatusState,
   StreamEvent,
 } from "../types/stream";
+import type { OMSGiftEvent, TikTokConnectionState } from "../types/tiktok";
 
 type ToastMessage = {
   id: string;
@@ -65,6 +73,18 @@ type StreamWorkspaceContextValue = {
   saveEventConfig: (eventType: OverlayEventType) => void;
   resetEventConfig: (eventType: OverlayEventType) => void;
   triggerOverlayEvent: (payload: OverlayTriggerPayload) => StreamEvent;
+  tikTokState: TikTokConnectionState;
+  tikTokGiftEvents: OMSGiftEvent[];
+  tikTokActionLoading: boolean;
+  setTikTokState: (state: TikTokConnectionState) => void;
+  syncTikTokInitial: (
+    state: TikTokConnectionState,
+    recentEvents: OMSGiftEvent[]
+  ) => void;
+  receiveTikTokGiftEvent: (event: OMSGiftEvent) => void;
+  connectTikTok: (username: string) => Promise<void>;
+  disconnectTikTok: () => Promise<void>;
+  triggerTestGift: () => Promise<void>;
 };
 
 const StreamWorkspaceContext = createContext<StreamWorkspaceContextValue | null>(
@@ -95,14 +115,24 @@ export function StreamWorkspaceProvider({
   const [editingOverlay, setEditingOverlay] = useState<Overlay | null>(null);
   const [addedEventCount, setAddedEventCount] = useState(0);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [tikTokState, setTikTokState] = useState<TikTokConnectionState>({
+    status: "Disconnected",
+    username: null,
+    connectedAt: null,
+    error: null,
+    enabled: true,
+  });
+  const [tikTokGiftEvents, setTikTokGiftEvents] = useState<OMSGiftEvent[]>([]);
+  const [tikTokActionLoading, setTikTokActionLoading] = useState(false);
+  const seenTikTokEventIdsRef = useRef<Set<string>>(new Set());
 
-  const showToast = (text: string) => {
+  const showToast = useCallback((text: string) => {
     const id = String(Date.now());
     setToast({ id, text });
     window.setTimeout(() => {
       setToast((current) => (current?.id === id ? null : current));
     }, 3000);
-  };
+  }, []);
 
   const dismissToast = () => setToast(null);
 
@@ -307,6 +337,169 @@ export function StreamWorkspaceProvider({
     });
   };
 
+  const toWorkspaceStreamEvent = useCallback(
+    (event: OMSGiftEvent): StreamEvent => {
+      const date = new Date(event.timestamp);
+      const timestamp = `${String(date.getHours()).padStart(2, "0")}:${String(
+        date.getMinutes()
+      ).padStart(2, "0")}`;
+      const formattedUser = event.username.startsWith("@")
+        ? event.username
+        : `@${event.username}`;
+
+      return {
+        id: event.id,
+        type: "gift",
+        username: formattedUser,
+        message: `sent ${event.giftName} × ${event.quantity}${
+          event.source === "test" ? " (Test)" : ""
+        }`,
+        value: event.quantity,
+        timestamp,
+        relativeTime: event.source === "test" ? "Test" : "Just now",
+        status: "processed",
+      };
+    },
+    []
+  );
+
+  const receiveTikTokGiftEvent = useCallback(
+    (event: OMSGiftEvent) => {
+      if (seenTikTokEventIdsRef.current.has(event.id)) {
+        return;
+      }
+      seenTikTokEventIdsRef.current.add(event.id);
+      if (seenTikTokEventIdsRef.current.size > 500) {
+        const oldest = seenTikTokEventIdsRef.current.values().next().value;
+        if (oldest) {
+          seenTikTokEventIdsRef.current.delete(oldest);
+        }
+      }
+
+      setTikTokGiftEvents((prev) => {
+        if (prev.some((item) => item.id === event.id)) return prev;
+        return [event, ...prev].slice(0, 20);
+      });
+
+      const mapped = toWorkspaceStreamEvent(event);
+      setEvents((prev) => {
+        if (prev.some((item) => item.id === mapped.id)) return prev;
+        return [mapped, ...prev];
+      });
+      setAddedEventCount((c) => c + 1);
+    },
+    [toWorkspaceStreamEvent]
+  );
+
+  const syncTikTokInitial = useCallback(
+    (state: TikTokConnectionState, recentEvents: OMSGiftEvent[]) => {
+      setTikTokState(state);
+      const capped = recentEvents.slice(0, 20);
+      for (const evt of capped) {
+        seenTikTokEventIdsRef.current.add(evt.id);
+      }
+      setTikTokGiftEvents(capped);
+
+      if (capped.length > 0) {
+        const mappedList = capped.map(toWorkspaceStreamEvent);
+        setEvents((prev) => {
+          const existingIds = new Set(prev.map((item) => item.id));
+          const unseen = mappedList.filter((item) => !existingIds.has(item.id));
+          return unseen.length > 0 ? [...unseen, ...prev] : prev;
+        });
+      }
+    },
+    [toWorkspaceStreamEvent]
+  );
+
+  const connectTikTok = useCallback(
+    async (username: string) => {
+      setTikTokActionLoading(true);
+      try {
+        const res = await fetch("/api/tiktok/connect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username }),
+        });
+        const data = (await res.json()) as {
+          state?: TikTokConnectionState;
+          error?: string;
+        };
+
+        if (data.state) {
+          setTikTokState(data.state);
+        }
+
+        if (!res.ok) {
+          showToast(data.error ?? "Unable to connect to TikTok LIVE.");
+          return;
+        }
+
+        if (data.state?.status === "LIVE" || data.state?.status === "Connected") {
+          showToast(`Connected to @${data.state.username ?? username}`);
+        } else if (data.state?.status === "Offline") {
+          showToast("Creator is not live.");
+        } else if (data.state?.error) {
+          showToast(data.state.error);
+        }
+      } catch {
+        setTikTokState((prev) => ({
+          ...prev,
+          status: "Error",
+          error: "Unable to reach local OMS server.",
+        }));
+        showToast("Unable to reach local OMS server.");
+      } finally {
+        setTikTokActionLoading(false);
+      }
+    },
+    [showToast]
+  );
+
+  const disconnectTikTok = useCallback(async () => {
+    setTikTokActionLoading(true);
+    try {
+      const res = await fetch("/api/tiktok/disconnect", {
+        method: "POST",
+      });
+      const data = (await res.json()) as { state?: TikTokConnectionState };
+      if (data.state) {
+        setTikTokState(data.state);
+      }
+      showToast("Disconnected from TikTok LIVE");
+    } catch {
+      showToast("Failed to disconnect TikTok LIVE.");
+    } finally {
+      setTikTokActionLoading(false);
+    }
+  }, [showToast]);
+
+  const triggerTestGift = useCallback(async () => {
+    setTikTokActionLoading(true);
+    try {
+      const res = await fetch("/api/tiktok/test-gift", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = (await res.json()) as {
+        event?: OMSGiftEvent;
+        state?: TikTokConnectionState;
+      };
+      if (data.state) {
+        setTikTokState(data.state);
+      }
+      if (data.event) {
+        receiveTikTokGiftEvent(data.event);
+      }
+      showToast("Test Gift emitted (@TestUser · Rose × 1)");
+    } catch {
+      showToast("Unable to emit Test Gift.");
+    } finally {
+      setTikTokActionLoading(false);
+    }
+  }, [receiveTikTokGiftEvent, showToast]);
+
   const activeOverlayCount = useMemo(
     () => overlays.filter((o) => o.active).length,
     [overlays]
@@ -350,6 +543,15 @@ export function StreamWorkspaceProvider({
     saveEventConfig,
     resetEventConfig,
     triggerOverlayEvent,
+    tikTokState,
+    tikTokGiftEvents,
+    tikTokActionLoading,
+    setTikTokState,
+    syncTikTokInitial,
+    receiveTikTokGiftEvent,
+    connectTikTok,
+    disconnectTikTok,
+    triggerTestGift,
   };
 
   return (

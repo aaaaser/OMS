@@ -53,10 +53,23 @@ const EVENT_TYPE_META: Record<
   },
 };
 
+function formatGiftTimestamp(timestamp: number): string {
+  const parsed = new Date(timestamp);
+  if (Number.isNaN(parsed.getTime())) return "--:--:--";
+  return parsed.toLocaleTimeString("en-GB", {
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
 export function RecentEvents() {
   const navigate = useNavigate();
-  const { events } = useStreamWorkspace();
-  const recent = events.slice(0, 4);
+  const { events, tikTokGiftEvents } = useStreamWorkspace();
+  const recentGiftEvents = tikTokGiftEvents.slice(0, 20);
+  const hasLiveGifts = recentGiftEvents.length > 0;
+  const recentFallback = events.slice(0, 4);
 
   return (
     <section className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#11131B] p-5 lg:p-6">
@@ -66,48 +79,89 @@ export function RecentEvents() {
             Recent Events
           </h2>
           <span className="font-mono text-xs text-zinc-500 tabular-nums">
-            Latest 4
+            {hasLiveGifts ? `${recentGiftEvents.length} / 20 gifts` : "Latest 4"}
           </span>
         </div>
 
-        <ul className="mt-4 divide-y divide-white/[0.06]">
-          {recent.map((event) => {
-            const meta = EVENT_TYPE_META[event.type];
-            const Icon = meta.icon;
-            const detailText =
-              event.type === "follow"
-                ? event.username
-                : event.type === "comment"
-                  ? `${event.username}: ${event.message ?? ""}`
-                  : `${event.username} ${event.message ?? ""}`;
+        {hasLiveGifts ? (
+          <ul className="mt-4 max-h-[320px] divide-y divide-white/[0.06] overflow-y-auto pr-1">
+            {recentGiftEvents.map((giftEvent) => {
+              const displayUser = giftEvent.username.startsWith("@")
+                ? giftEvent.username
+                : `@${giftEvent.username}`;
 
-            return (
-              <li
-                key={event.id}
-                className="flex items-start gap-3 py-3 first:pt-1 last:pb-1"
-              >
-                <div
-                  className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${meta.colorClass}`}
+              return (
+                <li
+                  key={giftEvent.id}
+                  className="flex items-start gap-3 py-3 first:pt-1 last:pb-1"
                 >
-                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <p className="text-sm font-medium text-zinc-100">
-                      {meta.label}
-                    </p>
-                    <span className="shrink-0 text-[11px] text-zinc-500">
-                      {event.relativeTime}
-                    </span>
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-500/25 bg-amber-500/12 text-amber-300">
+                    <Gift className="h-3.5 w-3.5" aria-hidden="true" />
                   </div>
-                  <p className="mt-0.5 truncate text-xs text-zinc-400">
-                    {detailText}
-                  </p>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <p className="truncate text-sm font-medium text-zinc-100">
+                        🎁 {displayUser}
+                      </p>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {giftEvent.source === "test" && (
+                          <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                            Test
+                          </span>
+                        )}
+                        <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                          {formatGiftTimestamp(giftEvent.timestamp)}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-zinc-400">
+                      {giftEvent.giftName} × {giftEvent.quantity}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <ul className="mt-4 divide-y divide-white/[0.06]">
+            {recentFallback.map((event) => {
+              const meta = EVENT_TYPE_META[event.type];
+              const Icon = meta.icon;
+              const detailText =
+                event.type === "follow"
+                  ? event.username
+                  : event.type === "comment"
+                    ? `${event.username}: ${event.message ?? ""}`
+                    : `${event.username} ${event.message ?? ""}`;
+
+              return (
+                <li
+                  key={event.id}
+                  className="flex items-start gap-3 py-3 first:pt-1 last:pb-1"
+                >
+                  <div
+                    className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${meta.colorClass}`}
+                  >
+                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <p className="text-sm font-medium text-zinc-100">
+                        {meta.label}
+                      </p>
+                      <span className="shrink-0 text-[11px] text-zinc-500">
+                        {event.relativeTime}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-zinc-400">
+                      {detailText}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
 
       <button

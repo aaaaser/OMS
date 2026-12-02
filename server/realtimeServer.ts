@@ -5,6 +5,7 @@ import type {
   RealtimeClientMessage,
   RealtimeServerMessage,
 } from "../src/types/realtime.ts";
+import type { OMSGiftEvent, TikTokConnectionState } from "../src/types/tiktok.ts";
 
 function toChannelName(overlayId: string): string {
   return `overlay:${overlayId}`;
@@ -13,7 +14,9 @@ function toChannelName(overlayId: string): string {
 export class RealtimeBroker {
   private channels = new Map<string, Set<WebSocket>>();
   private clientChannels = new Map<WebSocket, Set<string>>();
+  private dashboardClients = new Set<WebSocket>();
   private latestConfigs = new Map<string, OverlayConfigUpdateMessage>();
+  private latestTikTokState: TikTokConnectionState | null = null;
 
   handleConnection(ws: WebSocket): void {
     this.clientChannels.set(ws, new Set());
@@ -60,6 +63,22 @@ export class RealtimeBroker {
         break;
       }
 
+      case "subscribe-dashboard": {
+        this.dashboardClients.add(ws);
+        if (this.latestTikTokState) {
+          this.sendJson(ws, {
+            type: "tiktok-status",
+            state: this.latestTikTokState,
+          });
+        }
+        break;
+      }
+
+      case "unsubscribe-dashboard": {
+        this.dashboardClients.delete(ws);
+        break;
+      }
+
       case "overlay-config-update": {
         const overlayId =
           typeof parsed.overlayId === "string" ? parsed.overlayId.trim() : "";
@@ -84,6 +103,33 @@ export class RealtimeBroker {
           this.broadcastToChannel(parsed.overlayId.trim(), parsed, ws);
         }
         break;
+      }
+    }
+  }
+
+  broadcastDashboardEvent(event: OMSGiftEvent): void {
+    if (this.dashboardClients.size === 0) return;
+    const encoded = JSON.stringify({
+      type: "oms-event",
+      event,
+    } satisfies RealtimeServerMessage);
+    for (const client of this.dashboardClients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(encoded);
+      }
+    }
+  }
+
+  broadcastTikTokStatus(state: TikTokConnectionState): void {
+    this.latestTikTokState = state;
+    if (this.dashboardClients.size === 0) return;
+    const encoded = JSON.stringify({
+      type: "tiktok-status",
+      state,
+    } satisfies RealtimeServerMessage);
+    for (const client of this.dashboardClients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(encoded);
       }
     }
   }
@@ -126,6 +172,7 @@ export class RealtimeBroker {
   }
 
   private cleanupClient(ws: WebSocket): void {
+    this.dashboardClients.delete(ws);
     const subs = this.clientChannels.get(ws);
     if (subs) {
       for (const channel of subs) {

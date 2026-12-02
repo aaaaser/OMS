@@ -1,3 +1,5 @@
+import type { OMSGiftEvent, TikTokConnectionState } from "./tiktok";
+
 export type RealtimeConnectionStatus =
   | "connected"
   | "connecting"
@@ -11,6 +13,14 @@ export type OverlaySubscribeMessage = {
 export type OverlayUnsubscribeMessage = {
   type: "unsubscribe";
   overlayId: string;
+};
+
+export type DashboardSubscribeMessage = {
+  type: "subscribe-dashboard";
+};
+
+export type DashboardUnsubscribeMessage = {
+  type: "unsubscribe-dashboard";
 };
 
 export type OverlayConfigUpdateMessage = {
@@ -41,13 +51,27 @@ export type SubscribedAckMessage = {
   channel: string;
 };
 
+export type DashboardOmsEventMessage = {
+  type: "oms-event";
+  event: OMSGiftEvent;
+};
+
+export type DashboardTikTokStatusMessage = {
+  type: "tiktok-status";
+  state: TikTokConnectionState;
+};
+
 export type RealtimeClientMessage =
   | OverlaySubscribeMessage
   | OverlayUnsubscribeMessage
+  | DashboardSubscribeMessage
+  | DashboardUnsubscribeMessage
   | OverlayConfigUpdateMessage
   | FutureOverlayEventMessage;
 
 export type RealtimeServerMessage =
   | SubscribedAckMessage
   | OverlayConfigUpdateMessage
-  | FutureOverlayEventMessage;
+  | FutureOverlayEventMessage
+  | DashboardOmsEventMessage
+  | DashboardTikTokStatusMessage;

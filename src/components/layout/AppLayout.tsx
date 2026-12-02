@@ -1,14 +1,53 @@
 import { CheckCircle2, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Outlet } from "react-router-dom";
 import { useStreamWorkspace } from "../../context/StreamWorkspaceContext";
+import { subscribeDashboardFeed } from "../../services/overlayRealtime";
+import type { OMSGiftEvent, TikTokConnectionState } from "../../types/tiktok";
 import { CreateOverlayModal } from "../overlays/CreateOverlayModal";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 
 export function AppLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { toast, dismissToast } = useStreamWorkspace();
+  const {
+    toast,
+    dismissToast,
+    syncTikTokInitial,
+    setTikTokState,
+    receiveTikTokGiftEvent,
+  } = useStreamWorkspace();
+
+  useEffect(() => {
+    let active = true;
+
+    fetch("/api/tiktok/status")
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            state?: TikTokConnectionState;
+            recentEvents?: OMSGiftEvent[];
+          } | null
+        ) => {
+          if (!active || !data?.state) return;
+          syncTikTokInitial(data.state, data.recentEvents ?? []);
+        }
+      )
+      .catch(() => {
+        // Ignore if running in static preview without backend API
+      });
+
+    const unsubscribe = subscribeDashboardFeed({
+      onGiftEvent: receiveTikTokGiftEvent,
+      onTikTokStatus: setTikTokState,
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [receiveTikTokGiftEvent, setTikTokState, syncTikTokInitial]);
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#090A0F] text-[#F3F4F6]">
