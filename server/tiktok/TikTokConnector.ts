@@ -320,7 +320,7 @@ export class TikTokLiveService implements TikTokConnector {
         this.reconnectAttempt = 0;
         const now = new Date().toISOString();
 
-        console.log("[TIKTOK] Connected");
+        console.log("[TIKTOK] Connected.");
         if (isLive) {
           console.log("[TIKTOK] LIVE detected");
         }
