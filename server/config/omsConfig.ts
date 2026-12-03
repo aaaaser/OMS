@@ -1,0 +1,181 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export interface OmsFileConfig {
+  host: string;
+  port: number;
+  autoOpenBrowser: boolean;
+  allowLan: boolean;
+}
+
+export interface ResolvedOmsRuntimeConfig extends OmsFileConfig {
+  appRoot: string;
+  configPath: string;
+  mode: "development" | "production";
+  isCloudRuntime: boolean;
+  wsPort: number;
+  wsHost: string;
+}
+
+const DEFAULT_FILE_CONFIG: OmsFileConfig = {
+  host: "127.0.0.1",
+  port: 8765,
+  autoOpenBrowser: true,
+  allowLan: false,
+};
+
+export function resolveAppRoot(fromUrl = import.meta.url): string {
+  let current = path.dirname(fileURLToPath(fromUrl));
+  for (let i = 0; i < 5; i += 1) {
+    if (
+      fs.existsSync(path.join(current, "package.json")) ||
+      fs.existsSync(path.join(current, "config", "oms.config.json"))
+    ) {
+      return current;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return process.cwd();
+}
+
+function isValidPort(port: unknown): port is number {
+  return (
+    typeof port === "number" &&
+    Number.isInteger(port) &&
+    port >= 1024 &&
+    port <= 65535
+  );
+}
+
+function sanitizeHost(rawHost: unknown, allowLan: boolean): string {
+  if (typeof rawHost !== "string") return "127.0.0.1";
+  const trimmed = rawHost.trim();
+  if (!trimmed) return "127.0.0.1";
+  if (trimmed === "localhost" || trimmed === "127.0.0.1" || trimmed === "::1") {
+    return trimmed === "localhost" ? "127.0.0.1" : trimmed;
+  }
+  if (allowLan && (trimmed === "0.0.0.0" || /^[a-zA-Z0-9.:-]+$/.test(trimmed))) {
+    return trimmed;
+  }
+  return "127.0.0.1";
+}
+
+export function loadOmsConfig(appRoot = resolveAppRoot()): ResolvedOmsRuntimeConfig {
+  const configDir = path.join(appRoot, "config");
+  const configPath = path.join(configDir, "oms.config.json");
+
+  let fileCfg: Partial<OmsFileConfig> = {};
+  try {
+    if (fs.existsSync(configPath)) {
+      const raw = fs.readFileSync(configPath, "utf8");
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        fileCfg = parsed as Partial<OmsFileConfig>;
+      }
+    } else {
+      fs.mkdirSync(configDir, { recursive: true });
+      fs.writeFileSync(
+        configPath,
+        JSON.stringify(DEFAULT_FILE_CONFIG, null, 2) + "\n",
+        "utf8"
+      );
+    }
+  } catch {
+    fileCfg = {};
+  }
+
+  const isCloudRuntime = Boolean(process.env.K_SERVICE);
+  const mode: "development" | "production" =
+    process.env.NODE_ENV === "production" ? "production" : "development";
+
+  const allowLan =
+    process.env.ALLOW_LAN === "true" || fileCfg.allowLan === true;
+
+  const configuredPort = isValidPort(fileCfg.port)
+    ? fileCfg.port
+    : DEFAULT_FILE_CONFIG.port;
+
+  const envPort = Number(process.env.PORT);
+  let resolvedPort: number;
+  if (Number.isInteger(envPort) && envPort >= 1024 && envPort <= 65535) {
+    resolvedPort = envPort;
+  } else if (mode === "development") {
+    resolvedPort = 3000;
+  } else {
+    resolvedPort = configuredPort;
+  }
+
+  let resolvedHost: string;
+  if (process.env.HOST && process.env.HOST.trim()) {
+    resolvedHost = process.env.HOST.trim();
+  } else if (isCloudRuntime) {
+    resolvedHost = "0.0.0.0";
+  } else if (allowLan) {
+    resolvedHost = sanitizeHost(fileCfg.host, true);
+  } else {
+    resolvedHost = "127.0.0.1";
+  }
+
+  const autoOpenBrowser =
+    process.env.AUTO_OPEN_BROWSER !== undefined
+      ? process.env.AUTO_OPEN_BROWSER === "true"
+      : typeof fileCfg.autoOpenBrowser === "boolean"
+        ? fileCfg.autoOpenBrowser
+        : DEFAULT_FILE_CONFIG.autoOpenBrowser;
+
+  const wsPort = Number(process.env.VITE_WS_PORT) || 3001;
+  const wsHost = process.env.WS_HOST || "127.0.0.1";
+
+  return {
+    appRoot,
+    configPath,
+    mode,
+    isCloudRuntime,
+    host: resolvedHost,
+    port: resolvedPort,
+    autoOpenBrowser,
+    allowLan,
+    wsPort,
+    wsHost,
+  };
+}
+
+export function saveOmsConfigPatch(
+  appRoot: string,
+  patch: Partial<OmsFileConfig>
+): OmsFileConfig {
+  const configDir = path.join(appRoot, "config");
+  const configPath = path.join(configDir, "oms.config.json");
+  const current = loadOmsConfig(appRoot);
+
+  const nextAllowLan =
+    typeof patch.allowLan === "boolean" ? patch.allowLan : current.allowLan;
+  const nextPort = isValidPort(patch.port) ? patch.port : current.port;
+  const nextHost =
+    typeof patch.host === "string"
+      ? sanitizeHost(patch.host, nextAllowLan)
+      : sanitizeHost(current.host, nextAllowLan);
+  const nextAutoOpen =
+    typeof patch.autoOpenBrowser === "boolean"
+      ? patch.autoOpenBrowser
+      : current.autoOpenBrowser;
+
+  const nextConfig: OmsFileConfig = {
+    host: nextHost,
+    port: nextPort,
+    autoOpenBrowser: nextAutoOpen,
+    allowLan: nextAllowLan,
+  };
+
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify(nextConfig, null, 2) + "\n",
+    "utf8"
+  );
+
+  return nextConfig;
+}

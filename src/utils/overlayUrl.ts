@@ -20,6 +20,12 @@ export const LOCAL_OVERLAY_HOST_IP = "127.0.0.1";
 export const DEFAULT_LOCAL_OVERLAY_URL = "http://oms.local:3000";
 
 export function getOverlayBaseUrl(): string {
+  if (typeof window !== "undefined" && window.location?.origin) {
+    const hostname = window.location.hostname.toLowerCase();
+    if (hostname === "localhost" || hostname === "127.0.0.1") {
+      return window.location.origin;
+    }
+  }
   const envBase = import.meta.env.VITE_OVERLAY_BASE_URL as string | undefined;
   if (envBase && envBase.trim().length > 0) {
     return envBase.trim().replace(/\/+$/, "");

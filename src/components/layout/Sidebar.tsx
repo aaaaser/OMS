@@ -12,6 +12,7 @@ import {
   MessageSquare,
   MonitorPlay,
   MoveHorizontal,
+  Palette,
   Radio,
   Settings,
   Share2,
@@ -340,6 +341,27 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
               )}
             </AnimatePresence>
           </div>
+
+          {/* Styles */}
+          <NavLink
+            to="/styles"
+            onClick={onCloseMobile}
+            className={({ isActive }) => navLinkClass(isActive)}
+          >
+            {({ isActive }) => (
+              <>
+                <Palette
+                  className={`h-4 w-4 shrink-0 transition-colors ${
+                    isActive
+                      ? "text-[#9B82FF]"
+                      : "text-zinc-500 group-hover:text-zinc-300"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>Styles</span>
+              </>
+            )}
+          </NavLink>
 
           {/* Events */}
           <NavLink

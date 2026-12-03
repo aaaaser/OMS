@@ -58,6 +58,14 @@ const ROUTE_META: Record<string, { title: string; subtitle: string }> = {
     title: "Overlays",
     subtitle: "Manage broadcast scenes and alert layers",
   },
+  "/overlay": {
+    title: "Individual Overlays",
+    subtitle: "Browser Source URLs and live overlay instances",
+  },
+  "/styles": {
+    title: "Overlay Styles",
+    subtitle: "Browse built-in presets or import and export .omsstyle packages",
+  },
   "/events": {
     title: "Events",
     subtitle: "Monitor and filter incoming stream interactions",

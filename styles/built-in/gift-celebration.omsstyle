@@ -1,0 +1,33 @@
+{
+  "format": "omsstyle/1.0",
+  "manifest": {
+    "id": "gift-celebration",
+    "name": "Celebration",
+    "version": "1.0.0",
+    "author": "Oh My Stream",
+    "eventType": "gift",
+    "description": "Festive gold-and-amber spotlight for live gift drops.",
+    "createdAt": "2026-01-01T00:00:00.000Z"
+  },
+  "config": {
+    "variant": "celebration",
+    "accentColor": "#FBBF24",
+    "defaultBgColor": "#1A140B",
+    "typography": {
+      "fontFamily": "Plus Jakarta Sans",
+      "fontSize": 30,
+      "fontWeight": "Bold",
+      "color": "#FEF3C7"
+    },
+    "background": {
+      "enabled": true,
+      "color": "#1A140B",
+      "opacity": 94
+    },
+    "animation": {
+      "entrance": "Pop",
+      "exit": "Zoom",
+      "duration": 6
+    }
+  }
+}

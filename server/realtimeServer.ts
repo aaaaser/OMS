@@ -293,12 +293,67 @@ export class RealtimeBroker {
       ws.send(JSON.stringify(payload));
     }
   }
+
+  closeAllClients(): void {
+    for (const client of this.clientChannels.keys()) {
+      try {
+        client.close(1001, "OMS server shutting down");
+      } catch {
+        // Ignore close errors during shutdown
+      }
+    }
+    this.channels.clear();
+    this.clientChannels.clear();
+    this.clientOverlayTypes.clear();
+    this.dashboardClients.clear();
+  }
+}
+
+export function isAllowedLocalOrigin(
+  originHeader: string | undefined,
+  extraAllowedOrigins: string[] = []
+): boolean {
+  // Native OBS / TikTok LIVE Studio Browser Source or local tools may omit Origin header
+  if (!originHeader || originHeader === "null") {
+    return true;
+  }
+
+  try {
+    const parsed = new URL(originHeader);
+    const hostname = parsed.hostname.toLowerCase();
+    if (
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "::1" ||
+      hostname === "[::1]" ||
+      hostname === "oms.local"
+    ) {
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    }
+
+    for (const allowed of extraAllowedOrigins) {
+      if (!allowed) continue;
+      try {
+        const allowedUrl = new URL(allowed);
+        if (parsed.origin === allowedUrl.origin) {
+          return true;
+        }
+      } catch {
+        // Ignore malformed allowed origin entry
+      }
+    }
+  } catch {
+    return false;
+  }
+
+  return false;
 }
 
 export function attachBrokerToHttpServer(
   broker: RealtimeBroker,
   httpServer: HttpServer,
-  path = "/ws"
+  path = "/ws",
+  extraAllowedOrigins: string[] = []
 ): WebSocketServer {
   const wss = new WebSocketServer({ noServer: true });
 
@@ -311,6 +366,13 @@ export function attachBrokerToHttpServer(
     if (requestPath !== path) {
       return;
     }
+
+    if (!isAllowedLocalOrigin(req.headers.origin, extraAllowedOrigins)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+
     wss.handleUpgrade(req, socket, head, (ws) => {
       wss.emit("connection", ws, req);
     });
@@ -322,9 +384,16 @@ export function attachBrokerToHttpServer(
 export function createStandaloneWsServer(
   broker: RealtimeBroker,
   port: number,
-  host = "127.0.0.1"
+  host = "127.0.0.1",
+  extraAllowedOrigins: string[] = []
 ): WebSocketServer {
-  const wss = new WebSocketServer({ port, host });
+  const wss = new WebSocketServer({
+    port,
+    host,
+    verifyClient: ({ origin }, done) => {
+      done(isAllowedLocalOrigin(origin, extraAllowedOrigins), 403, "Forbidden");
+    },
+  });
 
   wss.on("connection", (ws) => {
     broker.handleConnection(ws);

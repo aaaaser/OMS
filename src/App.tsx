@@ -16,6 +16,7 @@ import { RunningTextPage } from "./pages/overlays/RunningTextPage";
 import { VerticalTextCarouselPage } from "./pages/overlays/VerticalTextCarouselPage";
 import { PreviewPage } from "./pages/PreviewPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { StylesPage } from "./pages/StylesPage";
 
 export default function App() {
   return (
@@ -64,6 +65,7 @@ export default function App() {
           <Route element={<AppLayout />}>
             <Route path="/" element={<DashboardPage />} />
 
+            <Route path="/overlay" element={<OverlayInstancesPage />} />
             <Route
               path="/overlays"
               element={<Navigate to="/overlays/library" replace />}
@@ -109,6 +111,7 @@ export default function App() {
               element={<OverlayEventPage eventType="subscribe" />}
             />
 
+            <Route path="/styles" element={<StylesPage />} />
             <Route path="/events" element={<EventsPage />} />
             <Route path="/preview" element={<PreviewPage />} />
             <Route path="/settings" element={<SettingsPage />} />

@@ -42,6 +42,9 @@ function resolveWebSocketCandidates(): string[] {
   const isHttpsPage = window.location.protocol === "https:";
   const wsProtocol = isHttpsPage ? "wss:" : "ws:";
   const sameOriginWs = `${wsProtocol}//${window.location.host}/ws`;
+  const hostname = window.location.hostname.toLowerCase();
+  const isLoopbackAccess =
+    hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
 
   const candidates: string[] = [];
 
@@ -52,6 +55,10 @@ function resolveWebSocketCandidates(): string[] {
     } else {
       candidates.push(envWsUrl.replace(/\/+$/, ""));
     }
+  } else if (isLoopbackAccess) {
+    // Local Web App & production mode serve WebSocket directly on same-origin /ws
+    candidates.push(sameOriginWs);
+    candidates.push(`${wsProtocol}//${window.location.hostname}:${envWsPort}`);
   } else if (envBaseUrl) {
     try {
       const parsed = new URL(envBaseUrl);
@@ -68,7 +75,7 @@ function resolveWebSocketCandidates(): string[] {
     candidates.push(`${wsProtocol}//${window.location.hostname}:${envWsPort}`);
   }
 
-  // Fallback to same-origin /ws endpoint (e.g. port 3000 server.ts or Cloud Run proxy)
+  // Fallback to same-origin /ws endpoint (e.g. port 3000/8765 server.ts or Cloud Run proxy)
   if (!candidates.includes(sameOriginWs)) {
     candidates.push(sameOriginWs);
   }
