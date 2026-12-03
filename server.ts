@@ -28,6 +28,10 @@ import {
   normalizeSubscribeEvent,
 } from "./server/tiktok/TikTokEventNormalizer.ts";
 import { OmsFileLogger } from "./server/utils/logger.ts";
+import {
+  startVirtualHostProxy,
+  type VirtualHostHandle,
+} from "./server/vhost/virtualHostServer.ts";
 import type {
   OMSEvent,
   OMSEventType,
@@ -161,6 +165,7 @@ async function startServer() {
   const tikTokService = new TikTokLiveService(omsEventBus, tikTokEnabled);
   const recentGiftEvents: OMSGiftEvent[] = [];
   let boundPort = config.port;
+  let vhostHandle: VirtualHostHandle | null = null;
 
   tikTokService.onStatusChange((state) => {
     broker.broadcastTikTokStatus(state);
@@ -192,6 +197,22 @@ async function startServer() {
       mode: config.mode,
       host: config.host,
       port: boundPort,
+      virtualHost: vhostHandle
+        ? {
+            enabled: true,
+            active: true,
+            hostname: vhostHandle.hostname,
+            port: vhostHandle.port,
+            url: vhostHandle.url,
+            boundHosts: vhostHandle.boundHosts,
+          }
+        : {
+            enabled: config.virtualHost.enabled,
+            active: false,
+            hostname: config.virtualHost.hostname,
+            port: config.virtualHost.port,
+            url: null,
+          },
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
     });
@@ -205,8 +226,10 @@ async function startServer() {
         port: latest.port,
         autoOpenBrowser: latest.autoOpenBrowser,
         allowLan: latest.allowLan,
+        virtualHost: latest.virtualHost,
       },
       activePort: boundPort,
+      virtualHostUrl: vhostHandle?.url ?? null,
       mode: latest.mode,
       logPath: "logs/oms.log",
     });
@@ -523,7 +546,32 @@ async function startServer() {
     maxPortAttempts
   );
 
-  const localDisplayUrl = `http://localhost:${boundPort}`;
+  if (config.virtualHost.enabled) {
+    try {
+      vhostHandle = await startVirtualHostProxy({
+        hostname: config.virtualHost.hostname,
+        listenPort: config.virtualHost.port,
+        targetPort: boundPort,
+        extraAllowedOrigins,
+        onLog: (level, message) => logger.write(level, message),
+      });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      logger.error(
+        `[Oh My Stream] Failed to start local virtual host ${config.virtualHost.hostname}:${config.virtualHost.port}: ${reason}`
+      );
+      unsubAlertEngine();
+      unsubGiftLog();
+      broker.closeAllClients();
+      await tikTokService.disconnect().catch(() => {});
+      await new Promise<void>((resolve) => wss.close(() => resolve()));
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+      await logger.close();
+      process.exit(1);
+    }
+  }
+
+  const primaryUrl = vhostHandle?.url ?? `http://localhost:${boundPort}/`;
   try {
     fs.mkdirSync(path.dirname(runtimeFilePath), { recursive: true });
     fs.writeFileSync(
@@ -533,7 +581,16 @@ async function startServer() {
           pid: process.pid,
           host: config.host,
           port: boundPort,
-          url: localDisplayUrl,
+          url: primaryUrl,
+          internalUrl: `http://127.0.0.1:${boundPort}/`,
+          virtualHost: vhostHandle
+            ? {
+                hostname: vhostHandle.hostname,
+                port: vhostHandle.port,
+                url: vhostHandle.url,
+                boundHosts: vhostHandle.boundHosts,
+              }
+            : null,
           startedAt: new Date().toISOString(),
         },
         null,
@@ -546,9 +603,11 @@ async function startServer() {
   }
 
   logger.info(
-    `[Oh My Stream] App server listening on ${localDisplayUrl} (bind=${config.host}:${boundPort}, mode=${config.mode})`
+    `[Oh My Stream] App server listening at ${primaryUrl} (internal=${config.host}:${boundPort}, mode=${config.mode})`
   );
-  console.log(`OMS_SERVER_READY url=${localDisplayUrl} port=${boundPort}`);
+  console.log(
+    `OMS_SERVER_READY url=${primaryUrl} port=${boundPort} vhostPort=${vhostHandle?.port ?? 0}`
+  );
 
   let isShuttingDown = false;
   const shutdown = async (signal: string) => {
@@ -567,6 +626,11 @@ async function startServer() {
       unsubGiftLog();
       broker.closeAllClients();
       await tikTokService.disconnect().catch(() => {});
+
+      if (vhostHandle) {
+        await vhostHandle.close().catch(() => {});
+        vhostHandle = null;
+      }
 
       await new Promise<void>((resolve) => {
         wss.close(() => resolve());

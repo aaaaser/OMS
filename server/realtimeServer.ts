@@ -326,7 +326,9 @@ export function isAllowedLocalOrigin(
       hostname === "127.0.0.1" ||
       hostname === "::1" ||
       hostname === "[::1]" ||
-      hostname === "oms.local"
+      hostname === "oms.local" ||
+      hostname === "oms.localhost" ||
+      hostname.endsWith(".localhost")
     ) {
       return parsed.protocol === "http:" || parsed.protocol === "https:";
     }

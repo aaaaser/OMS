@@ -15,14 +15,19 @@ export function generateOverlayId(): string {
   return `${random.slice(0, 4)}${time}`;
 }
 
-export const LOCAL_OVERLAY_HOSTNAME = "oms.local";
+export const LOCAL_OVERLAY_HOSTNAME = "oms.localhost";
 export const LOCAL_OVERLAY_HOST_IP = "127.0.0.1";
-export const DEFAULT_LOCAL_OVERLAY_URL = "http://oms.local:3000";
+export const DEFAULT_LOCAL_OVERLAY_URL = "http://oms.localhost";
 
 export function getOverlayBaseUrl(): string {
   if (typeof window !== "undefined" && window.location?.origin) {
     const hostname = window.location.hostname.toLowerCase();
-    if (hostname === "localhost" || hostname === "127.0.0.1") {
+    if (
+      hostname === LOCAL_OVERLAY_HOSTNAME ||
+      hostname.endsWith(".localhost") ||
+      hostname === "localhost" ||
+      hostname === "127.0.0.1"
+    ) {
       return window.location.origin;
     }
   }
@@ -33,7 +38,7 @@ export function getOverlayBaseUrl(): string {
   if (typeof window !== "undefined" && window.location?.origin) {
     return window.location.origin;
   }
-  return "";
+  return DEFAULT_LOCAL_OVERLAY_URL;
 }
 
 export async function checkLocalHostnameAccess(
@@ -41,25 +46,30 @@ export async function checkLocalHostnameAccess(
 ): Promise<boolean> {
   if (typeof window === "undefined") return false;
 
-  // Already loaded directly on oms.local
-  if (window.location.hostname.toLowerCase() === LOCAL_OVERLAY_HOSTNAME) {
-    return true;
-  }
-
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), 2500);
 
   try {
     const base = targetBaseUrl.replace(/\/+$/, "");
-    await fetch(`${base}/`, {
-      method: "HEAD",
-      mode: "no-cors",
+    const res = await fetch(`${base}/health`, {
+      method: "GET",
       cache: "no-store",
       signal: controller.signal,
     });
-    return true;
+    return res.ok;
   } catch {
-    return false;
+    try {
+      const base = targetBaseUrl.replace(/\/+$/, "");
+      await fetch(`${base}/`, {
+        method: "HEAD",
+        mode: "no-cors",
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      return true;
+    } catch {
+      return false;
+    }
   } finally {
     window.clearTimeout(timeoutId);
   }

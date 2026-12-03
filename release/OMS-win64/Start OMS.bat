@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-title Oh My Stream - Local Web App
+title Oh My Stream - Local Virtual Host
 cd /d "%~dp0"
 
 set "NODE_BIN="
@@ -14,7 +14,9 @@ if exist "%~dp0runtime\node.exe" (
 )
 
 if "%NODE_BIN%"=="" (
-  echo [OMS Error] Node.js tidak ditemukan di komputer ini atau folder runtime\node.exe.
+  echo Oh My Stream gagal dijalankan.
+  echo.
+  echo Node.js tidak ditemukan di komputer ini atau folder runtime\node.exe.
   echo Silakan install Node.js LTS dari https://nodejs.org atau gunakan paket portabel OMS.
   pause
   exit /b 1
@@ -27,7 +29,9 @@ goto :start_oms
 :build_missing
 where npm >nul 2>nul
 if errorlevel 1 (
-  echo [OMS Error] File build produksi tidak ditemukan dan npm tidak tersedia.
+  echo Oh My Stream gagal dijalankan.
+  echo.
+  echo File build produksi tidak ditemukan dan npm tidak tersedia.
   echo Pastikan folder dist dan dist-server sudah tersedia sebelum menjalankan Start OMS.bat.
   pause
   exit /b 1
@@ -35,7 +39,9 @@ if errorlevel 1 (
 echo [OMS] Build produksi belum tersedia. Menjalankan build otomatis...
 call npm run build:prod
 if errorlevel 1 (
-  echo [OMS Error] Gagal membangun aplikasi Oh My Stream. Periksa output di atas.
+  echo Oh My Stream gagal dijalankan.
+  echo.
+  echo Gagal membangun aplikasi Oh My Stream. Periksa output di atas.
   pause
   exit /b 1
 )
@@ -45,9 +51,6 @@ if errorlevel 1 (
 set "EXIT_CODE=%ERRORLEVEL%"
 
 if not "%EXIT_CODE%"=="0" (
-  echo.
-  echo [OMS Error] Oh My Stream berhenti dengan kode %EXIT_CODE%.
-  echo Silakan periksa file logs\oms.log untuk melihat detail error.
   pause
 )
 

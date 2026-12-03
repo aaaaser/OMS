@@ -2,27 +2,46 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+export interface OmsVirtualHostConfig {
+  enabled: boolean;
+  hostname: string;
+  port: number;
+}
+
 export interface OmsFileConfig {
   host: string;
   port: number;
   autoOpenBrowser: boolean;
   allowLan: boolean;
+  virtualHost?: Partial<OmsVirtualHostConfig>;
 }
 
-export interface ResolvedOmsRuntimeConfig extends OmsFileConfig {
+export interface ResolvedOmsRuntimeConfig {
   appRoot: string;
   configPath: string;
   mode: "development" | "production";
   isCloudRuntime: boolean;
+  host: string;
+  port: number;
+  autoOpenBrowser: boolean;
+  allowLan: boolean;
   wsPort: number;
   wsHost: string;
+  virtualHost: OmsVirtualHostConfig;
 }
+
+const DEFAULT_VIRTUAL_HOST: OmsVirtualHostConfig = {
+  enabled: true,
+  hostname: "oms.localhost",
+  port: 80,
+};
 
 const DEFAULT_FILE_CONFIG: OmsFileConfig = {
   host: "127.0.0.1",
   port: 8765,
   autoOpenBrowser: true,
   allowLan: false,
+  virtualHost: DEFAULT_VIRTUAL_HOST,
 };
 
 export function resolveAppRoot(fromUrl = import.meta.url): string {
@@ -50,6 +69,24 @@ function isValidPort(port: unknown): port is number {
   );
 }
 
+function isValidVirtualHostPort(port: unknown): port is number {
+  return (
+    typeof port === "number" &&
+    Number.isInteger(port) &&
+    port >= 1 &&
+    port <= 65535
+  );
+}
+
+function sanitizeVirtualHostname(raw: unknown): string {
+  if (typeof raw !== "string") return DEFAULT_VIRTUAL_HOST.hostname;
+  const cleaned = raw.trim().toLowerCase();
+  if (cleaned === "oms.localhost" || /^[a-z0-9-]+\.localhost$/.test(cleaned)) {
+    return cleaned;
+  }
+  return DEFAULT_VIRTUAL_HOST.hostname;
+}
+
 function sanitizeHost(rawHost: unknown, allowLan: boolean): string {
   if (typeof rawHost !== "string") return "127.0.0.1";
   const trimmed = rawHost.trim();
@@ -63,7 +100,9 @@ function sanitizeHost(rawHost: unknown, allowLan: boolean): string {
   return "127.0.0.1";
 }
 
-export function loadOmsConfig(appRoot = resolveAppRoot()): ResolvedOmsRuntimeConfig {
+export function loadOmsConfig(
+  appRoot = resolveAppRoot()
+): ResolvedOmsRuntimeConfig {
   const configDir = path.join(appRoot, "config");
   const configPath = path.join(configDir, "oms.config.json");
 
@@ -126,6 +165,24 @@ export function loadOmsConfig(appRoot = resolveAppRoot()): ResolvedOmsRuntimeCon
         ? fileCfg.autoOpenBrowser
         : DEFAULT_FILE_CONFIG.autoOpenBrowser;
 
+  const rawVhost =
+    fileCfg.virtualHost && typeof fileCfg.virtualHost === "object"
+      ? fileCfg.virtualHost
+      : {};
+  const envVhostPort = Number(process.env.OMS_VHOST_PORT);
+  const vhostEnabled =
+    process.env.OMS_VHOST_ENABLED !== undefined
+      ? process.env.OMS_VHOST_ENABLED === "true"
+      : typeof rawVhost.enabled === "boolean"
+        ? rawVhost.enabled
+        : DEFAULT_VIRTUAL_HOST.enabled;
+
+  const vhostPort = isValidVirtualHostPort(envVhostPort)
+    ? envVhostPort
+    : isValidVirtualHostPort(rawVhost.port)
+      ? rawVhost.port
+      : DEFAULT_VIRTUAL_HOST.port;
+
   const wsPort = Number(process.env.VITE_WS_PORT) || 3001;
   const wsHost = process.env.WS_HOST || "127.0.0.1";
 
@@ -140,6 +197,11 @@ export function loadOmsConfig(appRoot = resolveAppRoot()): ResolvedOmsRuntimeCon
     allowLan,
     wsPort,
     wsHost,
+    virtualHost: {
+      enabled: vhostEnabled && !isCloudRuntime && mode === "production",
+      hostname: sanitizeVirtualHostname(rawVhost.hostname),
+      port: vhostPort,
+    },
   };
 }
 
@@ -150,6 +212,18 @@ export function saveOmsConfigPatch(
   const configDir = path.join(appRoot, "config");
   const configPath = path.join(configDir, "oms.config.json");
   const current = loadOmsConfig(appRoot);
+
+  let rawExisting: Record<string, unknown> = {};
+  try {
+    if (fs.existsSync(configPath)) {
+      rawExisting = JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<
+        string,
+        unknown
+      >;
+    }
+  } catch {
+    rawExisting = {};
+  }
 
   const nextAllowLan =
     typeof patch.allowLan === "boolean" ? patch.allowLan : current.allowLan;
@@ -163,11 +237,35 @@ export function saveOmsConfigPatch(
       ? patch.autoOpenBrowser
       : current.autoOpenBrowser;
 
+  const existingVhost =
+    rawExisting.virtualHost && typeof rawExisting.virtualHost === "object"
+      ? (rawExisting.virtualHost as Partial<OmsVirtualHostConfig>)
+      : DEFAULT_VIRTUAL_HOST;
+
+  const nextVhost: OmsVirtualHostConfig = {
+    enabled:
+      typeof patch.virtualHost?.enabled === "boolean"
+        ? patch.virtualHost.enabled
+        : typeof existingVhost.enabled === "boolean"
+          ? existingVhost.enabled
+          : DEFAULT_VIRTUAL_HOST.enabled,
+    hostname:
+      patch.virtualHost?.hostname !== undefined
+        ? sanitizeVirtualHostname(patch.virtualHost.hostname)
+        : sanitizeVirtualHostname(existingVhost.hostname),
+    port: isValidVirtualHostPort(patch.virtualHost?.port)
+      ? patch.virtualHost.port
+      : isValidVirtualHostPort(existingVhost.port)
+        ? existingVhost.port
+        : DEFAULT_VIRTUAL_HOST.port,
+  };
+
   const nextConfig: OmsFileConfig = {
     host: nextHost,
     port: nextPort,
     autoOpenBrowser: nextAutoOpen,
     allowLan: nextAllowLan,
+    virtualHost: nextVhost,
   };
 
   fs.mkdirSync(configDir, { recursive: true });

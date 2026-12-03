@@ -17,6 +17,7 @@ import { VerticalTextCarouselPage } from "./pages/overlays/VerticalTextCarouselP
 import { PreviewPage } from "./pages/PreviewPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { StylesPage } from "./pages/StylesPage";
+import { UnifiedOverlayPage } from "./pages/UnifiedOverlayPage";
 
 export default function App() {
   return (
@@ -24,6 +25,18 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           {/* Standalone Browser Source Routes (No Dashboard, Sidebar, Header, or Editor UI) */}
+          <Route
+            path="/overlay"
+            element={<UnifiedOverlayPage mode="all" />}
+          />
+          <Route
+            path="/overlay/alert"
+            element={<UnifiedOverlayPage mode="alert" />}
+          />
+          <Route
+            path="/overlay/chat"
+            element={<UnifiedOverlayPage mode="chat" />}
+          />
           <Route
             path="/overlay/follow/:id"
             element={<OverlayRendererPage type="follow" />}
@@ -65,7 +78,6 @@ export default function App() {
           <Route element={<AppLayout />}>
             <Route path="/" element={<DashboardPage />} />
 
-            <Route path="/overlay" element={<OverlayInstancesPage />} />
             <Route
               path="/overlays"
               element={<Navigate to="/overlays/library" replace />}

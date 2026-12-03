@@ -52,7 +52,7 @@
               </a>
             </div>
             <p class="hero-note">
-              Zero cloud lock-in · Runs on <code>http://localhost:8765</code> ·
+              Zero cloud lock-in · Runs on <code>http://oms.localhost/</code> ·
               Transparent OBS &amp; TikTok LIVE Studio sources
             </p>
           </div>
@@ -64,15 +64,18 @@
               <span class="dot dot-green"></span>
               <span class="terminal-title">Start OMS.bat</span>
             </div>
-            <pre class="terminal-body"><code>[OMS Server Starting...]
-[Checking Server...]
-[Server Ready] http://localhost:8765/
-Opening Browser...
+            <pre class="terminal-body"><code>[Starting Oh My Stream...]
+[Starting Local Server...]
+[Checking OMS...]
+[OMS Ready]
+
+Opening:
+http://oms.localhost/
 
 Active Browser Sources:
-  /overlay/gift/ghi789
-  /overlay/comment/def456
-  /overlay/running-text/stu901</code></pre>
+  http://oms.localhost/overlay
+  http://oms.localhost/overlay/gift/ghi789
+  http://oms.localhost/overlay/comment/def456</code></pre>
           </div>
         </div>
       </section>
@@ -160,7 +163,7 @@ Active Browser Sources:
             <div class="flow-step">
               <span class="step-num">03</span>
               <h3>Default Browser</h3>
-              <p>Opens <code>http://localhost:&lt;PORT&gt;/</code> once health check passes.</p>
+              <p>Opens <code>http://oms.localhost/</code> once virtual host health passes.</p>
             </div>
             <div class="flow-step">
               <span class="step-num">04</span>

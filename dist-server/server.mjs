@@ -2,18 +2,24 @@
 import dotenv from "dotenv";
 import express from "express";
 import fs4 from "node:fs";
-import http from "node:http";
+import http2 from "node:http";
 import path4 from "node:path";
 
 // server/config/omsConfig.ts
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+var DEFAULT_VIRTUAL_HOST = {
+  enabled: true,
+  hostname: "oms.localhost",
+  port: 80
+};
 var DEFAULT_FILE_CONFIG = {
   host: "127.0.0.1",
   port: 8765,
   autoOpenBrowser: true,
-  allowLan: false
+  allowLan: false,
+  virtualHost: DEFAULT_VIRTUAL_HOST
 };
 function resolveAppRoot(fromUrl = import.meta.url) {
   let current = path.dirname(fileURLToPath(fromUrl));
@@ -29,6 +35,17 @@ function resolveAppRoot(fromUrl = import.meta.url) {
 }
 function isValidPort(port) {
   return typeof port === "number" && Number.isInteger(port) && port >= 1024 && port <= 65535;
+}
+function isValidVirtualHostPort(port) {
+  return typeof port === "number" && Number.isInteger(port) && port >= 1 && port <= 65535;
+}
+function sanitizeVirtualHostname(raw) {
+  if (typeof raw !== "string") return DEFAULT_VIRTUAL_HOST.hostname;
+  const cleaned = raw.trim().toLowerCase();
+  if (cleaned === "oms.localhost" || /^[a-z0-9-]+\.localhost$/.test(cleaned)) {
+    return cleaned;
+  }
+  return DEFAULT_VIRTUAL_HOST.hostname;
 }
 function sanitizeHost(rawHost, allowLan) {
   if (typeof rawHost !== "string") return "127.0.0.1";
@@ -88,6 +105,10 @@ function loadOmsConfig(appRoot2 = resolveAppRoot()) {
     resolvedHost = "127.0.0.1";
   }
   const autoOpenBrowser = process.env.AUTO_OPEN_BROWSER !== void 0 ? process.env.AUTO_OPEN_BROWSER === "true" : typeof fileCfg.autoOpenBrowser === "boolean" ? fileCfg.autoOpenBrowser : DEFAULT_FILE_CONFIG.autoOpenBrowser;
+  const rawVhost = fileCfg.virtualHost && typeof fileCfg.virtualHost === "object" ? fileCfg.virtualHost : {};
+  const envVhostPort = Number(process.env.OMS_VHOST_PORT);
+  const vhostEnabled = process.env.OMS_VHOST_ENABLED !== void 0 ? process.env.OMS_VHOST_ENABLED === "true" : typeof rawVhost.enabled === "boolean" ? rawVhost.enabled : DEFAULT_VIRTUAL_HOST.enabled;
+  const vhostPort = isValidVirtualHostPort(envVhostPort) ? envVhostPort : isValidVirtualHostPort(rawVhost.port) ? rawVhost.port : DEFAULT_VIRTUAL_HOST.port;
   const wsPort = Number(process.env.VITE_WS_PORT) || 3001;
   const wsHost = process.env.WS_HOST || "127.0.0.1";
   return {
@@ -100,22 +121,42 @@ function loadOmsConfig(appRoot2 = resolveAppRoot()) {
     autoOpenBrowser,
     allowLan,
     wsPort,
-    wsHost
+    wsHost,
+    virtualHost: {
+      enabled: vhostEnabled && !isCloudRuntime && mode === "production",
+      hostname: sanitizeVirtualHostname(rawVhost.hostname),
+      port: vhostPort
+    }
   };
 }
 function saveOmsConfigPatch(appRoot2, patch) {
   const configDir = path.join(appRoot2, "config");
   const configPath = path.join(configDir, "oms.config.json");
   const current = loadOmsConfig(appRoot2);
+  let rawExisting = {};
+  try {
+    if (fs.existsSync(configPath)) {
+      rawExisting = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    }
+  } catch {
+    rawExisting = {};
+  }
   const nextAllowLan = typeof patch.allowLan === "boolean" ? patch.allowLan : current.allowLan;
   const nextPort = isValidPort(patch.port) ? patch.port : current.port;
   const nextHost = typeof patch.host === "string" ? sanitizeHost(patch.host, nextAllowLan) : sanitizeHost(current.host, nextAllowLan);
   const nextAutoOpen = typeof patch.autoOpenBrowser === "boolean" ? patch.autoOpenBrowser : current.autoOpenBrowser;
+  const existingVhost = rawExisting.virtualHost && typeof rawExisting.virtualHost === "object" ? rawExisting.virtualHost : DEFAULT_VIRTUAL_HOST;
+  const nextVhost = {
+    enabled: typeof patch.virtualHost?.enabled === "boolean" ? patch.virtualHost.enabled : typeof existingVhost.enabled === "boolean" ? existingVhost.enabled : DEFAULT_VIRTUAL_HOST.enabled,
+    hostname: patch.virtualHost?.hostname !== void 0 ? sanitizeVirtualHostname(patch.virtualHost.hostname) : sanitizeVirtualHostname(existingVhost.hostname),
+    port: isValidVirtualHostPort(patch.virtualHost?.port) ? patch.virtualHost.port : isValidVirtualHostPort(existingVhost.port) ? existingVhost.port : DEFAULT_VIRTUAL_HOST.port
+  };
   const nextConfig = {
     host: nextHost,
     port: nextPort,
     autoOpenBrowser: nextAutoOpen,
-    allowLan: nextAllowLan
+    allowLan: nextAllowLan,
+    virtualHost: nextVhost
   };
   fs.mkdirSync(configDir, { recursive: true });
   fs.writeFileSync(
@@ -471,7 +512,7 @@ function isAllowedLocalOrigin(originHeader, extraAllowedOrigins = []) {
   try {
     const parsed = new URL(originHeader);
     const hostname = parsed.hostname.toLowerCase();
-    if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]" || hostname === "oms.local") {
+    if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]" || hostname === "oms.local" || hostname === "oms.localhost" || hostname.endsWith(".localhost")) {
       return parsed.protocol === "http:" || parsed.protocol === "https:";
     }
     for (const allowed of extraAllowedOrigins) {
@@ -2026,6 +2067,175 @@ var OmsFileLogger = class {
   }
 };
 
+// server/vhost/virtualHostServer.ts
+import http from "node:http";
+import net from "node:net";
+function extractHostWithoutPort(rawHostHeader) {
+  if (!rawHostHeader) return "";
+  const trimmed = rawHostHeader.trim().toLowerCase();
+  if (trimmed.startsWith("[")) {
+    const end = trimmed.indexOf("]");
+    return end !== -1 ? trimmed.slice(0, end + 1) : trimmed;
+  }
+  const colonIdx = trimmed.indexOf(":");
+  return colonIdx !== -1 ? trimmed.slice(0, colonIdx) : trimmed;
+}
+function isAllowedVhostHostHeader(rawHostHeader, expectedHostname) {
+  const hostOnly = extractHostWithoutPort(rawHostHeader);
+  return hostOnly === expectedHostname.toLowerCase();
+}
+function createVhostProxyServer(options) {
+  const activeSockets = /* @__PURE__ */ new Set();
+  const extraOrigins = options.extraAllowedOrigins ?? [];
+  const server = http.createServer((clientReq, clientRes) => {
+    if (!isAllowedVhostHostHeader(clientReq.headers.host, options.hostname)) {
+      clientRes.statusCode = 421;
+      clientRes.setHeader("Content-Type", "text/plain; charset=utf-8");
+      clientRes.end(
+        `Misdirected Request. Oh My Stream virtual host expects Host: ${options.hostname}`
+      );
+      return;
+    }
+    const forwardHeaders = {
+      ...clientReq.headers,
+      "x-forwarded-host": clientReq.headers.host || options.hostname,
+      "x-forwarded-proto": "http"
+    };
+    const proxyReq = http.request(
+      {
+        hostname: "127.0.0.1",
+        port: options.targetPort,
+        path: clientReq.url || "/",
+        method: clientReq.method || "GET",
+        headers: forwardHeaders
+      },
+      (proxyRes) => {
+        clientRes.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
+        proxyRes.pipe(clientRes);
+      }
+    );
+    proxyReq.on("error", () => {
+      if (!clientRes.headersSent) {
+        clientRes.statusCode = 502;
+        clientRes.setHeader("Content-Type", "text/plain; charset=utf-8");
+        clientRes.end("Oh My Stream local backend is unavailable.");
+      } else {
+        clientRes.destroy();
+      }
+    });
+    clientReq.pipe(proxyReq);
+  });
+  server.on("connection", (socket) => {
+    activeSockets.add(socket);
+    socket.on("close", () => {
+      activeSockets.delete(socket);
+    });
+  });
+  server.on("upgrade", (req, socket, head) => {
+    if (!isAllowedVhostHostHeader(req.headers.host, options.hostname)) {
+      socket.write("HTTP/1.1 421 Misdirected Request\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    if (!isAllowedLocalOrigin(req.headers.origin, extraOrigins)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    const upstreamSocket = net.connect(options.targetPort, "127.0.0.1", () => {
+      const headerLines = [
+        `${req.method || "GET"} ${req.url || "/ws"} HTTP/${req.httpVersion || "1.1"}`
+      ];
+      for (let i = 0; i < req.rawHeaders.length; i += 2) {
+        const key = req.rawHeaders[i];
+        const val = req.rawHeaders[i + 1];
+        if (key && val !== void 0) {
+          headerLines.push(`${key}: ${val}`);
+        }
+      }
+      headerLines.push("X-Forwarded-Proto: http", "", "");
+      upstreamSocket.write(headerLines.join("\r\n"));
+      if (head && head.length > 0) {
+        upstreamSocket.write(head);
+      }
+      upstreamSocket.pipe(socket);
+      socket.pipe(upstreamSocket);
+    });
+    const closeBoth = () => {
+      if (!socket.destroyed) socket.destroy();
+      if (!upstreamSocket.destroyed) upstreamSocket.destroy();
+    };
+    upstreamSocket.on("error", closeBoth);
+    socket.on("error", closeBoth);
+  });
+  return {
+    server,
+    destroySockets: () => {
+      for (const s of activeSockets) {
+        s.destroy();
+      }
+      activeSockets.clear();
+    }
+  };
+}
+function listenSingleLoopback(server, bindHost, port) {
+  return new Promise((resolve, reject) => {
+    const onError = (err) => {
+      server.off("listening", onListening);
+      reject(err);
+    };
+    const onListening = () => {
+      server.off("error", onError);
+      resolve();
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(port, bindHost);
+  });
+}
+async function startVirtualHostProxy(options) {
+  const ipv4Proxy = createVhostProxyServer(options);
+  const boundHosts = [];
+  const servers = [];
+  try {
+    await listenSingleLoopback(ipv4Proxy.server, "127.0.0.1", options.listenPort);
+    boundHosts.push("127.0.0.1");
+    servers.push(ipv4Proxy);
+  } catch (err) {
+    ipv4Proxy.destroySockets();
+    const errno = err;
+    const reason = errno.code === "EADDRINUSE" ? `Port ${options.listenPort} on 127.0.0.1 is already in use by another application (such as IIS, XAMPP, Nginx, or another OMS instance).` : errno.code === "EACCES" ? `Permission denied binding port ${options.listenPort} on 127.0.0.1.` : errno.message;
+    throw new Error(reason);
+  }
+  const ipv6Proxy = createVhostProxyServer(options);
+  try {
+    await listenSingleLoopback(ipv6Proxy.server, "::1", options.listenPort);
+    boundHosts.push("::1");
+    servers.push(ipv6Proxy);
+  } catch {
+    ipv6Proxy.destroySockets();
+    options.onLog?.(
+      "WARN",
+      `[VirtualHost] Optional IPv6 loopback ::1:${options.listenPort} skipped; IPv4 127.0.0.1:${options.listenPort} active.`
+    );
+  }
+  const formattedUrl = options.listenPort === 80 ? `http://${options.hostname}/` : `http://${options.hostname}:${options.listenPort}/`;
+  return {
+    url: formattedUrl,
+    hostname: options.hostname,
+    port: options.listenPort,
+    boundHosts,
+    close: async () => {
+      for (const entry of servers) {
+        entry.destroySockets();
+        await new Promise((resolve) => {
+          entry.server.close(() => resolve());
+        });
+      }
+    }
+  };
+}
+
 // server.ts
 var appRoot = resolveAppRoot(import.meta.url);
 var envLocalPath = path4.resolve(appRoot, ".env.local");
@@ -2097,7 +2307,7 @@ async function startServer() {
   });
   app.use("/api/styles", express.json({ limit: "2500kb" }));
   app.use(express.json({ limit: "32kb" }));
-  const httpServer = http.createServer(app);
+  const httpServer = http2.createServer(app);
   const tikTokEnabled = process.env.TIKTOK_CONNECTOR_ENABLED !== "false";
   const broker = new RealtimeBroker();
   const wss = attachBrokerToHttpServer(
@@ -2119,6 +2329,7 @@ async function startServer() {
   const tikTokService = new TikTokLiveService(omsEventBus, tikTokEnabled);
   const recentGiftEvents = [];
   let boundPort = config.port;
+  let vhostHandle = null;
   tikTokService.onStatusChange((state) => {
     broker.broadcastTikTokStatus(state);
   });
@@ -2144,6 +2355,20 @@ async function startServer() {
       mode: config.mode,
       host: config.host,
       port: boundPort,
+      virtualHost: vhostHandle ? {
+        enabled: true,
+        active: true,
+        hostname: vhostHandle.hostname,
+        port: vhostHandle.port,
+        url: vhostHandle.url,
+        boundHosts: vhostHandle.boundHosts
+      } : {
+        enabled: config.virtualHost.enabled,
+        active: false,
+        hostname: config.virtualHost.hostname,
+        port: config.virtualHost.port,
+        url: null
+      },
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: (/* @__PURE__ */ new Date()).toISOString()
     });
@@ -2155,9 +2380,11 @@ async function startServer() {
         host: latest.host,
         port: latest.port,
         autoOpenBrowser: latest.autoOpenBrowser,
-        allowLan: latest.allowLan
+        allowLan: latest.allowLan,
+        virtualHost: latest.virtualHost
       },
       activePort: boundPort,
+      virtualHostUrl: vhostHandle?.url ?? null,
       mode: latest.mode,
       logPath: "logs/oms.log"
     });
@@ -2392,7 +2619,32 @@ async function startServer() {
     config.port,
     maxPortAttempts
   );
-  const localDisplayUrl = `http://localhost:${boundPort}`;
+  if (config.virtualHost.enabled) {
+    try {
+      vhostHandle = await startVirtualHostProxy({
+        hostname: config.virtualHost.hostname,
+        listenPort: config.virtualHost.port,
+        targetPort: boundPort,
+        extraAllowedOrigins,
+        onLog: (level, message) => logger.write(level, message)
+      });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      logger.error(
+        `[Oh My Stream] Failed to start local virtual host ${config.virtualHost.hostname}:${config.virtualHost.port}: ${reason}`
+      );
+      unsubAlertEngine();
+      unsubGiftLog();
+      broker.closeAllClients();
+      await tikTokService.disconnect().catch(() => {
+      });
+      await new Promise((resolve) => wss.close(() => resolve()));
+      await new Promise((resolve) => httpServer.close(() => resolve()));
+      await logger.close();
+      process.exit(1);
+    }
+  }
+  const primaryUrl = vhostHandle?.url ?? `http://localhost:${boundPort}/`;
   try {
     fs4.mkdirSync(path4.dirname(runtimeFilePath), { recursive: true });
     fs4.writeFileSync(
@@ -2402,7 +2654,14 @@ async function startServer() {
           pid: process.pid,
           host: config.host,
           port: boundPort,
-          url: localDisplayUrl,
+          url: primaryUrl,
+          internalUrl: `http://127.0.0.1:${boundPort}/`,
+          virtualHost: vhostHandle ? {
+            hostname: vhostHandle.hostname,
+            port: vhostHandle.port,
+            url: vhostHandle.url,
+            boundHosts: vhostHandle.boundHosts
+          } : null,
           startedAt: (/* @__PURE__ */ new Date()).toISOString()
         },
         null,
@@ -2413,9 +2672,11 @@ async function startServer() {
   } catch {
   }
   logger.info(
-    `[Oh My Stream] App server listening on ${localDisplayUrl} (bind=${config.host}:${boundPort}, mode=${config.mode})`
+    `[Oh My Stream] App server listening at ${primaryUrl} (internal=${config.host}:${boundPort}, mode=${config.mode})`
   );
-  console.log(`OMS_SERVER_READY url=${localDisplayUrl} port=${boundPort}`);
+  console.log(
+    `OMS_SERVER_READY url=${primaryUrl} port=${boundPort} vhostPort=${vhostHandle?.port ?? 0}`
+  );
   let isShuttingDown = false;
   const shutdown = async (signal) => {
     if (isShuttingDown) return;
@@ -2431,6 +2692,11 @@ async function startServer() {
       broker.closeAllClients();
       await tikTokService.disconnect().catch(() => {
       });
+      if (vhostHandle) {
+        await vhostHandle.close().catch(() => {
+        });
+        vhostHandle = null;
+      }
       await new Promise((resolve) => {
         wss.close(() => resolve());
       });

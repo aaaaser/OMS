@@ -1,16 +1,17 @@
 import { INITIAL_SETTINGS } from "../data/mockData";
 import { AppSettings } from "../types/stream";
+import { getOverlayBaseUrl } from "../utils/overlayUrl";
 
 /**
- * Placeholder service for Local Broadcast Server settings & state.
- * Note: Prototype only — does not start a real HTTP/HTTPS or WebSocket server.
+ * Local Broadcast Server settings & URL helpers.
  */
 export const serverService = {
   getInitialSettings(): AppSettings {
     return INITIAL_SETTINGS;
   },
 
-  getBrowserSourceUrl(overlayId: string, port: number): string {
-    return `http://localhost:${port}/overlay/${overlayId}`;
+  getBrowserSourceUrl(overlayId: string, _port?: number): string {
+    const base = getOverlayBaseUrl().replace(/\/+$/, "");
+    return `${base}/overlay/${encodeURIComponent(overlayId)}`;
   },
 };

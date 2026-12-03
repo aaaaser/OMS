@@ -44,7 +44,11 @@ function resolveWebSocketCandidates(): string[] {
   const sameOriginWs = `${wsProtocol}//${window.location.host}/ws`;
   const hostname = window.location.hostname.toLowerCase();
   const isLoopbackAccess =
-    hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+    hostname === "oms.localhost" ||
+    hostname.endsWith(".localhost") ||
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "::1";
 
   const candidates: string[] = [];
 
@@ -56,9 +60,11 @@ function resolveWebSocketCandidates(): string[] {
       candidates.push(envWsUrl.replace(/\/+$/, ""));
     }
   } else if (isLoopbackAccess) {
-    // Local Web App & production mode serve WebSocket directly on same-origin /ws
+    // Virtual host (ws://oms.localhost/ws) and local server serve WebSocket directly on same-origin /ws
     candidates.push(sameOriginWs);
-    candidates.push(`${wsProtocol}//${window.location.hostname}:${envWsPort}`);
+    if (hostname !== "oms.localhost" && !hostname.endsWith(".localhost")) {
+      candidates.push(`${wsProtocol}//${window.location.hostname}:${envWsPort}`);
+    }
   } else if (envBaseUrl) {
     try {
       const parsed = new URL(envBaseUrl);
