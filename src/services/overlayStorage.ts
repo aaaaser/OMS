@@ -9,6 +9,11 @@ import {
 } from "../types/overlay";
 import { OverlayConfig, OverlayEventType } from "../types/stream";
 import { generateOverlayId } from "../utils/overlayUrl";
+import { ensureTextItems } from "../utils/textElements";
+import {
+  type ScheduleSaveOptions,
+  workspacePersistence,
+} from "./workspacePersistence";
 
 const VERTICAL_CAROUSEL_KEY = "ohmystream.overlay.vertical-text-carousel";
 const RUNNING_TEXT_KEY = "oh-my-stream-running-text-config";
@@ -31,15 +36,22 @@ export function createDefaultConfigForType(
   type: OverlayInstanceType
 ): Record<string, unknown> {
   if (type === "running-text") {
-    return structuredClone(DEFAULT_RUNNING_TEXT_CONFIG) as unknown as Record<
-      string,
-      unknown
-    >;
+    const base = structuredClone(DEFAULT_RUNNING_TEXT_CONFIG);
+    const { items, textItems } = ensureTextItems(base.items);
+    return {
+      ...base,
+      items,
+      textItems,
+    } as unknown as Record<string, unknown>;
   }
   if (type === "vertical-text-carousel") {
-    return structuredClone(
-      DEFAULT_VERTICAL_CAROUSEL_CONFIG
-    ) as unknown as Record<string, unknown>;
+    const base = structuredClone(DEFAULT_VERTICAL_CAROUSEL_CONFIG);
+    const { items, textItems } = ensureTextItems(base.items);
+    return {
+      ...base,
+      items,
+      textItems,
+    } as unknown as Record<string, unknown>;
   }
   return structuredClone(
     DEFAULT_OVERLAY_CONFIGS[type as OverlayEventType]
@@ -99,6 +111,27 @@ function createStarterInstances(): OverlayInstance[] {
   ];
 }
 
+function normalizeInstanceConfigForSave(
+  type: OverlayInstanceType,
+  config: Record<string, unknown>
+): Record<string, unknown> {
+  if (type === "running-text" || type === "vertical-text-carousel") {
+    const rawItems = Array.isArray(config.items)
+      ? (config.items as string[])
+      : DEFAULT_RUNNING_TEXT_CONFIG.items;
+    const rawTextItems = Array.isArray(config.textItems)
+      ? (config.textItems as RunningTextConfig["textItems"])
+      : undefined;
+    const { items, textItems } = ensureTextItems(rawItems, rawTextItems);
+    return {
+      ...config,
+      items,
+      textItems,
+    };
+  }
+  return config;
+}
+
 function readInstancesRaw(): OverlayInstance[] {
   if (typeof window === "undefined") {
     return createStarterInstances();
@@ -125,7 +158,7 @@ function writeInstancesRaw(instances: OverlayInstance[]): void {
   try {
     window.localStorage.setItem(INSTANCES_KEY, JSON.stringify(instances));
   } catch {
-    // Ignore storage quota errors in prototype mode
+    // Ignore storage quota errors
   }
 }
 
@@ -133,6 +166,9 @@ export const overlayStorage = {
   /* ---------------- Vertical Text Carousel Singleton Config ---------------- */
   loadVerticalTextCarousel(): VerticalTextCarouselConfig {
     const fallback = structuredClone(DEFAULT_VERTICAL_CAROUSEL_CONFIG);
+    const defItems = ensureTextItems(fallback.items);
+    fallback.textItems = defItems.textItems;
+
     if (typeof window === "undefined") {
       return fallback;
     }
@@ -141,12 +177,18 @@ export const overlayStorage = {
       const raw = window.localStorage.getItem(VERTICAL_CAROUSEL_KEY);
       if (!raw) return fallback;
       const parsed = JSON.parse(raw) as Partial<VerticalTextCarouselConfig>;
+      const sanitizedStrings = sanitizeItems(parsed.items, fallback.items);
+      const { items, textItems } = ensureTextItems(
+        sanitizedStrings,
+        parsed.textItems
+      );
       return {
         ...fallback,
         ...parsed,
         id: parsed.id ?? fallback.id,
         type: "vertical-text-carousel",
-        items: sanitizeItems(parsed.items, fallback.items),
+        items,
+        textItems,
         animation: {
           ...fallback.animation,
           ...(parsed.animation ?? {}),
@@ -174,29 +216,49 @@ export const overlayStorage = {
   },
 
   saveVerticalTextCarousel(
-    config: VerticalTextCarouselConfig
+    config: VerticalTextCarouselConfig,
+    options?: ScheduleSaveOptions
   ): VerticalTextCarouselConfig {
+    const { items, textItems } = ensureTextItems(config.items, config.textItems);
+    const normalized: VerticalTextCarouselConfig = {
+      ...config,
+      items,
+      textItems,
+    };
+
     if (typeof window !== "undefined") {
       try {
         window.localStorage.setItem(
           VERTICAL_CAROUSEL_KEY,
-          JSON.stringify(config)
+          JSON.stringify(normalized)
         );
       } catch {
-        // Ignore storage quota errors in prototype mode
+        // Ignore storage quota errors
       }
     }
-    return config;
+
+    workspacePersistence.saveOverlaySettingsPatch(
+      { verticalCarousel: normalized },
+      options
+    );
+    return normalized;
   },
 
   resetVerticalTextCarousel(): VerticalTextCarouselConfig {
     const fresh = structuredClone(DEFAULT_VERTICAL_CAROUSEL_CONFIG);
-    return this.saveVerticalTextCarousel(fresh);
+    const { items, textItems } = ensureTextItems(fresh.items);
+    return this.saveVerticalTextCarousel(
+      { ...fresh, items, textItems },
+      { immediate: true }
+    );
   },
 
   /* -------------------- Running Text Singleton Config -------------------- */
   loadRunningText(): RunningTextConfig {
     const fallback = structuredClone(DEFAULT_RUNNING_TEXT_CONFIG);
+    const defItems = ensureTextItems(fallback.items);
+    fallback.textItems = defItems.textItems;
+
     if (typeof window === "undefined") {
       return fallback;
     }
@@ -205,12 +267,18 @@ export const overlayStorage = {
       const raw = window.localStorage.getItem(RUNNING_TEXT_KEY);
       if (!raw) return fallback;
       const parsed = JSON.parse(raw) as Partial<RunningTextConfig>;
+      const sanitizedStrings = sanitizeItems(parsed.items, fallback.items);
+      const { items, textItems } = ensureTextItems(
+        sanitizedStrings,
+        parsed.textItems
+      );
       return {
         ...fallback,
         ...parsed,
         id: parsed.id ?? fallback.id,
         type: "running-text",
-        items: sanitizeItems(parsed.items, fallback.items),
+        items,
+        textItems,
         separator: {
           ...fallback.separator,
           ...(parsed.separator ?? {}),
@@ -241,20 +309,39 @@ export const overlayStorage = {
     }
   },
 
-  saveRunningText(config: RunningTextConfig): RunningTextConfig {
+  saveRunningText(
+    config: RunningTextConfig,
+    options?: ScheduleSaveOptions
+  ): RunningTextConfig {
+    const { items, textItems } = ensureTextItems(config.items, config.textItems);
+    const normalized: RunningTextConfig = {
+      ...config,
+      items,
+      textItems,
+    };
+
     if (typeof window !== "undefined") {
       try {
-        window.localStorage.setItem(RUNNING_TEXT_KEY, JSON.stringify(config));
+        window.localStorage.setItem(RUNNING_TEXT_KEY, JSON.stringify(normalized));
       } catch {
-        // Ignore storage quota errors in prototype mode
+        // Ignore storage quota errors
       }
     }
-    return config;
+
+    workspacePersistence.saveOverlaySettingsPatch(
+      { runningText: normalized },
+      options
+    );
+    return normalized;
   },
 
   resetRunningText(): RunningTextConfig {
     const fresh = structuredClone(DEFAULT_RUNNING_TEXT_CONFIG);
-    return this.saveRunningText(fresh);
+    const { items, textItems } = ensureTextItems(fresh.items);
+    return this.saveRunningText(
+      { ...fresh, items, textItems },
+      { immediate: true }
+    );
   },
 
   /* ------------------ Individual Overlay Instances CRUD ------------------ */
@@ -270,20 +357,23 @@ export const overlayStorage = {
     return readInstancesRaw().find((inst) => inst.id === id) ?? null;
   },
 
-  saveOverlayInstance(instance: OverlayInstance): OverlayInstance {
+  saveOverlayInstance(
+    instance: OverlayInstance,
+    options?: ScheduleSaveOptions
+  ): OverlayInstance {
     const all = readInstancesRaw();
     const index = all.findIndex((item) => item.id === instance.id);
     const updated: OverlayInstance = {
       ...instance,
+      config: normalizeInstanceConfigForSave(instance.type, instance.config),
       updatedAt: new Date().toISOString(),
     };
-    if (index === -1) {
-      writeInstancesRaw([updated, ...all]);
-    } else {
-      const next = [...all];
-      next[index] = updated;
-      writeInstancesRaw(next);
-    }
+    const next =
+      index === -1
+        ? [updated, ...all]
+        : all.map((item, i) => (i === index ? updated : item));
+    writeInstancesRaw(next);
+    workspacePersistence.saveOverlaySettingsPatch({ instances: next }, options);
     return updated;
   },
 
@@ -304,7 +394,7 @@ export const overlayStorage = {
     const now = new Date().toISOString();
     const id = generateOverlayId();
     const config = customConfig
-      ? structuredClone(customConfig)
+      ? normalizeInstanceConfigForSave(type, structuredClone(customConfig))
       : createDefaultConfigForType(type);
 
     const instance: OverlayInstance = {
@@ -317,13 +407,19 @@ export const overlayStorage = {
       updatedAt: now,
     };
 
-    writeInstancesRaw([instance, ...all]);
+    const next = [instance, ...all];
+    writeInstancesRaw(next);
+    workspacePersistence.saveOverlaySettingsPatch(
+      { instances: next },
+      { immediate: true }
+    );
     return instance;
   },
 
   updateOverlayInstance(
     id: string,
-    updates: Partial<Pick<OverlayInstance, "name" | "enabled" | "config">>
+    updates: Partial<Pick<OverlayInstance, "name" | "enabled" | "config">>,
+    options?: ScheduleSaveOptions
   ): OverlayInstance | null {
     const all = readInstancesRaw();
     const index = all.findIndex((item) => item.id === id);
@@ -334,13 +430,17 @@ export const overlayStorage = {
       updates.enabled !== undefined ? updates.enabled : current.enabled;
     const nextConfig = updates.config ?? current.config;
 
-    // Keep alert config.enabled synced if present
+    const normalizedConfig = normalizeInstanceConfigForSave(
+      current.type,
+      nextConfig
+    );
+
     const syncedConfig =
-      typeof nextConfig === "object" &&
-      nextConfig !== null &&
-      "enabled" in nextConfig
-        ? { ...(nextConfig as OverlayConfig), enabled: nextEnabled }
-        : nextConfig;
+      typeof normalizedConfig === "object" &&
+      normalizedConfig !== null &&
+      "enabled" in normalizedConfig
+        ? { ...(normalizedConfig as unknown as OverlayConfig), enabled: nextEnabled }
+        : normalizedConfig;
 
     const updated: OverlayInstance = {
       ...current,
@@ -353,12 +453,18 @@ export const overlayStorage = {
     const next = [...all];
     next[index] = updated;
     writeInstancesRaw(next);
+    workspacePersistence.saveOverlaySettingsPatch({ instances: next }, options);
     return updated;
   },
 
   deleteOverlayInstance(id: string): void {
     const all = readInstancesRaw();
-    writeInstancesRaw(all.filter((item) => item.id !== id));
+    const next = all.filter((item) => item.id !== id);
+    writeInstancesRaw(next);
+    workspacePersistence.saveOverlaySettingsPatch(
+      { instances: next },
+      { immediate: true }
+    );
   },
 
   ensureInstanceForType(type: OverlayInstanceType): OverlayInstance {
@@ -369,3 +475,4 @@ export const overlayStorage = {
     return this.createOverlayInstance(type);
   },
 };
+

@@ -11,17 +11,29 @@ import {
 } from "../../services/overlayRealtime";
 import { overlayStorage } from "../../services/overlayStorage";
 import {
+  WORKSPACE_HYDRATED_EVENT,
+  workspacePersistence,
+} from "../../services/workspacePersistence";
+import {
   DEFAULT_RUNNING_TEXT_CONFIG,
   OverlayInstance,
   RunningTextConfig,
   RunningTextPreset,
 } from "../../types/overlay";
+import type { WorkspaceDraftEntry } from "../../types/workspace";
+import { ensureTextItems } from "../../utils/textElements";
+
+const EDITOR_KEY = "running-text";
 
 function resolveRunningTextInstance(
   instanceId: string | null
 ): OverlayInstance {
-  if (instanceId) {
-    const found = overlayStorage.getOverlayInstance(instanceId);
+  const savedId =
+    instanceId ??
+    workspacePersistence.getEditorState(EDITOR_KEY)?.activeInstanceId ??
+    null;
+  if (savedId) {
+    const found = overlayStorage.getOverlayInstance(savedId);
     if (found && found.type === "running-text") {
       return found;
     }
@@ -34,15 +46,18 @@ function normalizeRunningTextConfig(
 ): RunningTextConfig {
   const base = structuredClone(DEFAULT_RUNNING_TEXT_CONFIG);
   const raw = (instance.config ?? {}) as Partial<RunningTextConfig>;
+  const rawItems =
+    Array.isArray(raw.items) && raw.items.length >= 3
+      ? raw.items.slice(0, 10)
+      : base.items;
+  const { items, textItems } = ensureTextItems(rawItems, raw.textItems);
   return {
     ...base,
     ...raw,
     id: instance.id,
     type: "running-text",
-    items:
-      Array.isArray(raw.items) && raw.items.length >= 3
-        ? raw.items.slice(0, 10)
-        : base.items,
+    items,
+    textItems,
     separator: { ...base.separator, ...(raw.separator ?? {}) },
     animation: { ...base.animation, ...(raw.animation ?? {}) },
     typography: { ...base.typography, ...(raw.typography ?? {}) },
@@ -66,9 +81,20 @@ export function RunningTextPage() {
   const [config, setConfig] = useState<RunningTextConfig>(() =>
     normalizeRunningTextConfig(resolveRunningTextInstance(requestedInstanceId))
   );
-  const [isPlaying, setIsPlaying] = useState(true);
+  const configRef = useRef(config);
+  configRef.current = config;
+
+  const [isPlaying, setIsPlayingState] = useState<boolean>(() => {
+    const saved = workspacePersistence.getEditorState(EDITOR_KEY)?.isPlaying;
+    return typeof saved === "boolean" ? saved : true;
+  });
   const [resetSignal, setResetSignal] = useState(0);
   const realtimeTestTimerRef = useRef<number | null>(null);
+
+  const setIsPlaying = useCallback((playing: boolean) => {
+    setIsPlayingState(playing);
+    workspacePersistence.saveEditorState(EDITOR_KEY, { isPlaying: playing });
+  }, []);
 
   const refreshInstancesList = useCallback(() => {
     setAllInstancesOfType(
@@ -76,11 +102,18 @@ export function RunningTextPage() {
     );
   }, []);
 
-  useEffect(() => {
+  const syncFromStorage = useCallback(() => {
     const resolved = resolveRunningTextInstance(requestedInstanceId);
+    const normalized = normalizeRunningTextConfig(resolved);
     setActiveInstance(resolved);
-    setConfig(normalizeRunningTextConfig(resolved));
+    setConfig(normalized);
+    configRef.current = normalized;
     refreshInstancesList();
+    const savedPlay =
+      workspacePersistence.getEditorState(EDITOR_KEY)?.isPlaying;
+    if (typeof savedPlay === "boolean") {
+      setIsPlayingState(savedPlay);
+    }
     sendOverlayConfigUpdate(
       resolved.id,
       resolved.config,
@@ -89,6 +122,54 @@ export function RunningTextPage() {
       { immediate: true }
     );
   }, [requestedInstanceId, refreshInstancesList]);
+
+  useEffect(() => {
+    syncFromStorage();
+    if (requestedInstanceId) {
+      workspacePersistence.saveEditorState(EDITOR_KEY, {
+        activeInstanceId: requestedInstanceId,
+      });
+    }
+  }, [requestedInstanceId, syncFromStorage]);
+
+  useEffect(() => {
+    const handleHydrated = () => {
+      syncFromStorage();
+    };
+    const handleRestoreDraft = (event: Event) => {
+      const draft = (event as CustomEvent<WorkspaceDraftEntry>).detail;
+      if (draft?.editorKey !== EDITOR_KEY) return;
+      const draftCfg = draft.payload?.config as
+        | Partial<RunningTextConfig>
+        | undefined;
+      if (!draftCfg) return;
+      const merged: RunningTextConfig = {
+        ...configRef.current,
+        ...draftCfg,
+        id: activeInstance.id,
+        type: "running-text",
+      };
+      setConfig(merged);
+      configRef.current = merged;
+      overlayStorage.updateOverlayInstance(
+        activeInstance.id,
+        { config: merged as unknown as Record<string, unknown> },
+        { immediate: true, editorKey: EDITOR_KEY }
+      );
+      overlayStorage.saveRunningText(merged, {
+        immediate: true,
+        editorKey: EDITOR_KEY,
+      });
+      showToast("Recovered unsaved Running Text draft");
+    };
+
+    window.addEventListener(WORKSPACE_HYDRATED_EVENT, handleHydrated);
+    window.addEventListener("oms-restore-draft", handleRestoreDraft);
+    return () => {
+      window.removeEventListener(WORKSPACE_HYDRATED_EVENT, handleHydrated);
+      window.removeEventListener("oms-restore-draft", handleRestoreDraft);
+    };
+  }, [activeInstance.id, showToast, syncFromStorage]);
 
   useEffect(() => {
     return () => {
@@ -103,9 +184,22 @@ export function RunningTextPage() {
       nextConfig: RunningTextConfig,
       realtimeOptions?: SendRealtimeOptions
     ) => {
-      const updated = overlayStorage.updateOverlayInstance(activeInstance.id, {
-        config: nextConfig as unknown as Record<string, unknown>,
-      });
+      const saveOpts = {
+        immediate: Boolean(realtimeOptions?.immediate),
+        editorKey: EDITOR_KEY,
+        draftPayload: {
+          type: "running-text",
+          instanceId: activeInstance.id,
+          config: nextConfig,
+        },
+      };
+      const updated = overlayStorage.updateOverlayInstance(
+        activeInstance.id,
+        {
+          config: nextConfig as unknown as Record<string, unknown>,
+        },
+        saveOpts
+      );
       if (updated) {
         setActiveInstance(updated);
         refreshInstancesList();
@@ -117,7 +211,7 @@ export function RunningTextPage() {
           realtimeOptions
         );
       }
-      overlayStorage.saveRunningText(nextConfig);
+      overlayStorage.saveRunningText(nextConfig, saveOpts);
     },
     [activeInstance.id, refreshInstancesList]
   );
@@ -125,26 +219,25 @@ export function RunningTextPage() {
   const handleUpdate = (
     updater: (prev: RunningTextConfig) => RunningTextConfig
   ) => {
-    setConfig((prev) => {
-      const next = updater(prev);
-      persistConfig(next, { debounceMs: 180 });
-      return next;
-    });
+    const next = updater(configRef.current);
+    configRef.current = next;
+    setConfig(next);
+    persistConfig(next, { debounceMs: 180 });
   };
 
   const handleApplyPreset = (preset: RunningTextPreset) => {
-    setConfig((prev) => {
-      const next: RunningTextConfig = {
-        ...prev,
-        separator: { ...prev.separator, ...preset.patch.separator },
-        animation: { ...prev.animation, ...preset.patch.animation },
-        typography: { ...prev.typography, ...preset.patch.typography },
-        effects: { ...prev.effects, ...preset.patch.effects },
-        background: { ...prev.background, ...preset.patch.background },
-      };
-      persistConfig(next, { immediate: true });
-      return next;
-    });
+    const prev = configRef.current;
+    const next: RunningTextConfig = {
+      ...prev,
+      separator: { ...prev.separator, ...preset.patch.separator },
+      animation: { ...prev.animation, ...preset.patch.animation },
+      typography: { ...prev.typography, ...preset.patch.typography },
+      effects: { ...prev.effects, ...preset.patch.effects },
+      background: { ...prev.background, ...preset.patch.background },
+    };
+    configRef.current = next;
+    setConfig(next);
+    persistConfig(next, { immediate: true });
     showToast(`Applied "${preset.name}" preset`);
   };
 
@@ -158,7 +251,15 @@ export function RunningTextPage() {
   };
 
   const handleResetDefaults = () => {
-    const fresh = structuredClone(DEFAULT_RUNNING_TEXT_CONFIG);
+    const base = structuredClone(DEFAULT_RUNNING_TEXT_CONFIG);
+    const { items, textItems } = ensureTextItems(base.items);
+    const fresh: RunningTextConfig = {
+      ...base,
+      id: activeInstance.id,
+      items,
+      textItems,
+    };
+    configRef.current = fresh;
     setConfig(fresh);
     persistConfig(fresh, { immediate: true });
     setResetSignal((s) => s + 1);
@@ -172,9 +273,13 @@ export function RunningTextPage() {
 
   const handleToggleEnabled = () => {
     const nextEnabled = !activeInstance.enabled;
-    const updated = overlayStorage.updateOverlayInstance(activeInstance.id, {
-      enabled: nextEnabled,
-    });
+    const updated = overlayStorage.updateOverlayInstance(
+      activeInstance.id,
+      {
+        enabled: nextEnabled,
+      },
+      { immediate: true }
+    );
     if (updated) {
       setActiveInstance(updated);
       refreshInstancesList();
@@ -192,6 +297,9 @@ export function RunningTextPage() {
   };
 
   const handleSelectInstance = (id: string) => {
+    workspacePersistence.saveEditorState(EDITOR_KEY, {
+      activeInstanceId: id,
+    });
     const next = new URLSearchParams(searchParams);
     next.set("instanceId", id);
     setSearchParams(next);
@@ -201,7 +309,12 @@ export function RunningTextPage() {
     const created = overlayStorage.createOverlayInstance("running-text");
     refreshInstancesList();
     setActiveInstance(created);
-    setConfig(normalizeRunningTextConfig(created));
+    const normalized = normalizeRunningTextConfig(created);
+    configRef.current = normalized;
+    setConfig(normalized);
+    workspacePersistence.saveEditorState(EDITOR_KEY, {
+      activeInstanceId: created.id,
+    });
     sendOverlayConfigUpdate(
       created.id,
       created.config,

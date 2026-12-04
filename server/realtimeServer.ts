@@ -118,6 +118,37 @@ export class RealtimeBroker {
     }
   }
 
+  seedOverlayConfig(
+    message: OverlayConfigUpdateMessage,
+    broadcast = false
+  ): void {
+    const overlayId =
+      typeof message.overlayId === "string" ? message.overlayId.trim() : "";
+    if (!overlayId || !message.config || typeof message.config !== "object") {
+      return;
+    }
+    const normalized: OverlayConfigUpdateMessage = {
+      type: "overlay-config-update",
+      overlayId,
+      config: message.config,
+      enabled: message.enabled,
+      updatedAt: message.updatedAt ?? new Date().toISOString(),
+    };
+    this.latestConfigs.set(overlayId, normalized);
+    if (broadcast) {
+      this.broadcastToChannel(overlayId, normalized);
+    }
+  }
+
+  seedOverlayConfigs(
+    messages: OverlayConfigUpdateMessage[],
+    broadcast = false
+  ): void {
+    for (const msg of messages) {
+      this.seedOverlayConfig(msg, broadcast);
+    }
+  }
+
   broadcastOverlayAlert(event: OMSEvent, targetOverlayId?: string): number {
     let delivered = 0;
 

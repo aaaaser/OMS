@@ -15,6 +15,10 @@ import {
   SendRealtimeOptions,
 } from "../../services/overlayRealtime";
 import { overlayStorage } from "../../services/overlayStorage";
+import {
+  WORKSPACE_HYDRATED_EVENT,
+  workspacePersistence,
+} from "../../services/workspacePersistence";
 import { OverlayInstance } from "../../types/overlay";
 import {
   OverlayConfig,
@@ -22,6 +26,7 @@ import {
   OverlayStyle,
   OverlayTriggerPayload,
 } from "../../types/stream";
+import type { WorkspaceDraftEntry } from "../../types/workspace";
 import { OverlayCustomizer } from "./OverlayCustomizer";
 import { OverlayPreview } from "./OverlayPreview";
 import { OverlayStyleGrid } from "./OverlayStyleGrid";
@@ -36,8 +41,13 @@ function resolveAlertInstance(
   eventType: OverlayEventType,
   instanceId: string | null
 ): OverlayInstance {
-  if (instanceId) {
-    const found = overlayStorage.getOverlayInstance(instanceId);
+  const editorKey = `alert:${eventType}`;
+  const savedId =
+    instanceId ??
+    workspacePersistence.getEditorState(editorKey)?.activeInstanceId ??
+    null;
+  if (savedId) {
+    const found = overlayStorage.getOverlayInstance(savedId);
     if (found && found.type === eventType) {
       return found;
     }
@@ -82,6 +92,7 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedInstanceId = searchParams.get("instanceId");
+  const editorKey = `alert:${eventType}`;
 
   const [activeInstance, setActiveInstance] = useState<OverlayInstance>(() =>
     resolveAlertInstance(eventType, requestedInstanceId)
@@ -90,22 +101,40 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
     OverlayInstance[]
   >(() => overlayStorage.getOverlayInstancesByType(eventType));
 
-  const [isCustomizerOpen, setIsCustomizerOpen] = useState(false);
+  const [isCustomizerOpen, setIsCustomizerOpenState] = useState<boolean>(
+    () =>
+      Boolean(
+        workspacePersistence.getEditorState(editorKey)?.isCustomizerOpen
+      )
+  );
   const [activePayload, setActivePayload] =
     useState<OverlayTriggerPayload | null>(null);
   const [triggerKey, setTriggerKey] = useState(0);
   const timerRef = useRef<number | null>(null);
   const realtimeTestTimerRef = useRef<number | null>(null);
 
+  const setIsCustomizerOpen = useCallback(
+    (open: boolean) => {
+      setIsCustomizerOpenState(open);
+      workspacePersistence.saveEditorState(editorKey, {
+        isCustomizerOpen: open,
+      });
+    },
+    [editorKey]
+  );
+
   const refreshInstancesList = useCallback(() => {
     setAllInstancesOfType(overlayStorage.getOverlayInstancesByType(eventType));
   }, [eventType]);
 
-  // Sync instance whenever route eventType or ?instanceId changes
-  useEffect(() => {
+  const syncFromStorage = useCallback(() => {
     const resolved = resolveAlertInstance(eventType, requestedInstanceId);
     setActiveInstance(resolved);
     refreshInstancesList();
+    const savedEditor = workspacePersistence.getEditorState(editorKey);
+    if (typeof savedEditor?.isCustomizerOpen === "boolean") {
+      setIsCustomizerOpenState(savedEditor.isCustomizerOpen);
+    }
     sendOverlayConfigUpdate(
       resolved.id,
       resolved.config,
@@ -113,7 +142,63 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
       resolved.updatedAt,
       { immediate: true }
     );
-  }, [eventType, requestedInstanceId, refreshInstancesList]);
+  }, [editorKey, eventType, requestedInstanceId, refreshInstancesList]);
+
+  // Sync instance whenever route eventType or ?instanceId changes
+  useEffect(() => {
+    syncFromStorage();
+    if (requestedInstanceId) {
+      workspacePersistence.saveEditorState(editorKey, {
+        activeInstanceId: requestedInstanceId,
+      });
+    }
+  }, [editorKey, requestedInstanceId, syncFromStorage]);
+
+  useEffect(() => {
+    const handleHydrated = () => {
+      syncFromStorage();
+    };
+
+    const handleRestoreDraft = (event: Event) => {
+      const draft = (event as CustomEvent<WorkspaceDraftEntry>).detail;
+      if (draft?.editorKey !== editorKey) return;
+      const draftCfg = draft.payload?.config as
+        | Partial<OverlayConfig>
+        | undefined;
+      if (!draftCfg) return;
+      const merged: OverlayConfig = {
+        ...normalizeAlertConfig(eventType, activeInstance),
+        ...draftCfg,
+        eventType,
+      };
+      const updated = overlayStorage.updateOverlayInstance(
+        activeInstance.id,
+        { config: merged as unknown as Record<string, unknown> },
+        { immediate: true, editorKey }
+      );
+      if (updated) {
+        setActiveInstance(updated);
+        refreshInstancesList();
+      }
+      updateEventConfig(eventType, () => merged);
+      showToast(`Recovered unsaved ${eventType} draft`);
+    };
+
+    window.addEventListener(WORKSPACE_HYDRATED_EVENT, handleHydrated);
+    window.addEventListener("oms-restore-draft", handleRestoreDraft);
+    return () => {
+      window.removeEventListener(WORKSPACE_HYDRATED_EVENT, handleHydrated);
+      window.removeEventListener("oms-restore-draft", handleRestoreDraft);
+    };
+  }, [
+    activeInstance,
+    editorKey,
+    eventType,
+    refreshInstancesList,
+    showToast,
+    syncFromStorage,
+    updateEventConfig,
+  ]);
 
   // Open customizer automatically if navigated with ?customize=1
   useEffect(() => {
@@ -123,7 +208,7 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
       next.delete("customize");
       setSearchParams(next, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setIsCustomizerOpen, setSearchParams]);
 
   // Reset transient test state when switching between event routes
   useEffect(() => {
@@ -163,10 +248,23 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
   ) => {
     const resolvedEnabled =
       nextEnabled !== undefined ? nextEnabled : activeInstance.enabled;
-    const updated = overlayStorage.updateOverlayInstance(activeInstance.id, {
-      config: nextConfig as unknown as Record<string, unknown>,
-      enabled: resolvedEnabled,
-    });
+    const updated = overlayStorage.updateOverlayInstance(
+      activeInstance.id,
+      {
+        config: nextConfig as unknown as Record<string, unknown>,
+        enabled: resolvedEnabled,
+      },
+      {
+        immediate: Boolean(realtimeOptions?.immediate),
+        editorKey,
+        draftPayload: {
+          type: "alert",
+          eventType,
+          instanceId: activeInstance.id,
+          config: nextConfig,
+        },
+      }
+    );
     if (updated) {
       setActiveInstance(updated);
       refreshInstancesList();
@@ -226,10 +324,14 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
   };
 
   const handleSave = () => {
-    const updated = overlayStorage.updateOverlayInstance(activeInstance.id, {
-      config: config as unknown as Record<string, unknown>,
-      enabled: activeInstance.enabled,
-    });
+    const updated = overlayStorage.updateOverlayInstance(
+      activeInstance.id,
+      {
+        config: config as unknown as Record<string, unknown>,
+        enabled: activeInstance.enabled,
+      },
+      { immediate: true, editorKey }
+    );
     if (updated) {
       setActiveInstance(updated);
       sendOverlayConfigUpdate(
@@ -255,6 +357,9 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
   };
 
   const handleSelectInstance = (id: string) => {
+    workspacePersistence.saveEditorState(editorKey, {
+      activeInstanceId: id,
+    });
     const next = new URLSearchParams(searchParams);
     next.set("instanceId", id);
     setSearchParams(next);
@@ -264,6 +369,9 @@ export function OverlayEventPage({ eventType }: OverlayEventPageProps) {
     const created = overlayStorage.createOverlayInstance(eventType);
     refreshInstancesList();
     setActiveInstance(created);
+    workspacePersistence.saveEditorState(editorKey, {
+      activeInstanceId: created.id,
+    });
     sendOverlayConfigUpdate(
       created.id,
       created.config,

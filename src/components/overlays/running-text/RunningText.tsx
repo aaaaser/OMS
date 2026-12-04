@@ -65,6 +65,11 @@ export function RunningTextRenderer({
     return source.length >= 1 ? source : ["OH MY STREAM"];
   }, [itemsOverride, config.items]);
 
+  const itemMetaList = useMemo(() => {
+    if (itemsOverride) return [];
+    return config.textItems ?? [];
+  }, [itemsOverride, config.textItems]);
+
   // Measure stage, ticker viewport, and single sequence width
   useEffect(() => {
     if (typeof ResizeObserver === "undefined") return;
@@ -260,22 +265,44 @@ export function RunningTextRenderer({
       aria-hidden={copyIndex > 0 ? true : undefined}
       className="inline-flex shrink-0 items-center whitespace-nowrap"
     >
-      {items.map((text, idx) => (
-        <span key={`${copyIndex}-${idx}`} className="inline-flex items-center">
+      {items.map((text, idx) => {
+        const meta = itemMetaList[idx];
+        const itemFont = meta?.fontFamily
+          ? resolveFontFamily(meta.fontFamily)
+          : fontFamilyCss;
+        const itemFontSize = meta?.fontSize
+          ? Math.round(meta.fontSize * scale)
+          : effectiveFontSize;
+        const itemWeight = meta?.fontWeight ?? config.typography.fontWeight;
+        const itemColor = meta?.color ?? config.typography.color;
+        const itemOpacity =
+          meta?.opacity !== undefined
+            ? meta.opacity / 100
+            : config.typography.opacity / 100;
+        const ox = Math.round((meta?.positionX ?? 0) * scale);
+        const oy = Math.round((meta?.positionY ?? 0) * scale);
+
+        return (
           <span
-            style={{
-              fontFamily: fontFamilyCss,
-              fontSize: `${effectiveFontSize}px`,
-              fontWeight: config.typography.fontWeight,
-              letterSpacing: `${effectiveLetterSpacing}px`,
-              color: config.typography.color,
-              opacity: config.typography.opacity / 100,
-              textShadow: textShadowCss,
-            }}
-            className="leading-none"
+            key={meta?.id ? `${copyIndex}-${meta.id}` : `${copyIndex}-${idx}`}
+            className="inline-flex items-center"
           >
-            {text}
-          </span>
+            <span
+              style={{
+                fontFamily: itemFont,
+                fontSize: `${itemFontSize}px`,
+                fontWeight: itemWeight,
+                letterSpacing: `${effectiveLetterSpacing}px`,
+                color: itemColor,
+                opacity: itemOpacity,
+                textShadow: textShadowCss,
+                display: ox || oy ? "inline-block" : undefined,
+                transform: ox || oy ? `translate(${ox}px, ${oy}px)` : undefined,
+              }}
+              className="leading-none"
+            >
+              {text}
+            </span>
           <span
             style={{
               color: config.separator.color,
@@ -293,7 +320,8 @@ export function RunningTextRenderer({
             {sepValue}
           </span>
         </span>
-      ))}
+        );
+      })}
     </div>
   );
 

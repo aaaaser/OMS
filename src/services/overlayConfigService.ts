@@ -1,5 +1,9 @@
 import { DEFAULT_OVERLAY_CONFIGS } from "../data/overlayMockData";
 import { OverlayConfig, OverlayEventType } from "../types/stream";
+import {
+  type ScheduleSaveOptions,
+  workspacePersistence,
+} from "./workspacePersistence";
 
 const STORAGE_KEY_PREFIX = "ohmystream.overlay.";
 
@@ -53,7 +57,10 @@ export const overlayConfigService = {
     };
   },
 
-  saveConfig(config: OverlayConfig): OverlayConfig {
+  saveConfig(
+    config: OverlayConfig,
+    options?: ScheduleSaveOptions
+  ): OverlayConfig {
     if (typeof window !== "undefined") {
       try {
         window.localStorage.setItem(
@@ -61,14 +68,16 @@ export const overlayConfigService = {
           JSON.stringify(config)
         );
       } catch {
-        // Ignore storage quota issues in prototype mode
+        // Ignore storage quota issues
       }
     }
+    workspacePersistence.saveAlertConfig(config, options);
     return config;
   },
 
   resetConfig(eventType: OverlayEventType): OverlayConfig {
     const fresh = structuredClone(DEFAULT_OVERLAY_CONFIGS[eventType]);
-    return this.saveConfig(fresh);
+    return this.saveConfig(fresh, { immediate: true });
   },
 };
+

@@ -179,7 +179,7 @@ export function OverlayRendererPage({ type }: OverlayRendererPageProps) {
     };
   }, []);
 
-  // Load initial configuration from storage + listen for same-browser storage & realtime WebSocket updates + live alert events
+  // Load initial configuration from server workspace & storage + listen for WS realtime updates + live alert events
   useEffect(() => {
     clearTimers();
     alertQueueRef.current = [];
@@ -192,7 +192,21 @@ export function OverlayRendererPage({ type }: OverlayRendererPageProps) {
       return;
     }
 
+    let cancelled = false;
+    let receivedRealtimeConfig = false;
+
     setInstance(overlayStorage.getOverlayInstance(id));
+
+    void fetch(`/api/workspace/overlay/${encodeURIComponent(id)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { instance?: OverlayInstance | null } | null) => {
+        if (!cancelled && !receivedRealtimeConfig && data?.instance) {
+          setInstance(data.instance);
+        }
+      })
+      .catch(() => {
+        // Ignore offline/network errors gracefully
+      });
 
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === "oh-my-stream-overlay-instances") {
@@ -205,6 +219,7 @@ export function OverlayRendererPage({ type }: OverlayRendererPageProps) {
     const unsubscribeRealtime = subscribeOverlay(
       id,
       (msg) => {
+        receivedRealtimeConfig = true;
         setInstance((prev) => {
           const now = msg.updatedAt ?? new Date().toISOString();
           if (prev && prev.id === msg.overlayId) {
@@ -251,6 +266,7 @@ export function OverlayRendererPage({ type }: OverlayRendererPageProps) {
     );
 
     return () => {
+      cancelled = true;
       clearTimers();
       window.removeEventListener("storage", handleStorageChange);
       unsubscribeRealtime();

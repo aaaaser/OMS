@@ -1,5 +1,9 @@
 import { RotateCcw, Save } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import {
+  WORKSPACE_HYDRATED_EVENT,
+  workspacePersistence,
+} from "../../../services/workspacePersistence";
 import {
   VerticalTextCarouselConfig,
   VerticalTextCarouselPreset,
@@ -11,6 +15,8 @@ import {
 import { VerticalTextItemEditor } from "./VerticalTextItemEditor";
 
 type EditorTab = "items" | SettingsSectionTab;
+const EDITOR_KEY = "vertical-text-carousel";
+const VALID_TABS: EditorTab[] = ["items", "motion", "style"];
 
 type VerticalTextCarouselEditorProps = {
   config: VerticalTextCarouselConfig;
@@ -29,7 +35,29 @@ export function VerticalTextCarouselEditor({
   onSave,
   onResetDefaults,
 }: VerticalTextCarouselEditorProps) {
-  const [activeTab, setActiveTab] = useState<EditorTab>("items");
+  const [activeTab, setActiveTabState] = useState<EditorTab>(() => {
+    const saved = workspacePersistence.getEditorState(EDITOR_KEY)?.activeTab;
+    return VALID_TABS.includes(saved as EditorTab)
+      ? (saved as EditorTab)
+      : "items";
+  });
+
+  useEffect(() => {
+    const handleHydrated = () => {
+      const saved = workspacePersistence.getEditorState(EDITOR_KEY)?.activeTab;
+      if (saved && VALID_TABS.includes(saved as EditorTab)) {
+        setActiveTabState(saved as EditorTab);
+      }
+    };
+    window.addEventListener(WORKSPACE_HYDRATED_EVENT, handleHydrated);
+    return () =>
+      window.removeEventListener(WORKSPACE_HYDRATED_EVENT, handleHydrated);
+  }, []);
+
+  const setActiveTab = (tab: EditorTab) => {
+    setActiveTabState(tab);
+    workspacePersistence.saveEditorState(EDITOR_KEY, { activeTab: tab });
+  };
 
   return (
     <aside className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#11131B]">
@@ -82,8 +110,16 @@ export function VerticalTextCarouselEditor({
         {activeTab === "items" ? (
           <VerticalTextItemEditor
             items={config.items}
+            textItems={config.textItems}
             onChangeItems={(nextItems) =>
               onUpdate((prev) => ({ ...prev, items: nextItems }))
+            }
+            onChangeTextItems={(nextItems, nextTextItems) =>
+              onUpdate((prev) => ({
+                ...prev,
+                items: nextItems,
+                textItems: nextTextItems,
+              }))
             }
           />
         ) : (

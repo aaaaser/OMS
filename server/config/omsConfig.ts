@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveOmsUserDataPaths } from "../storage/userDataDir.ts";
 
 export interface OmsVirtualHostConfig {
   enabled: boolean;
@@ -107,8 +108,13 @@ function sanitizeHost(rawHost: unknown, allowLan: boolean): string {
 export function loadOmsConfig(
   appRoot = resolveAppRoot()
 ): ResolvedOmsRuntimeConfig {
-  const configDir = path.join(appRoot, "config");
-  const configPath = path.join(configDir, "oms.config.json");
+  const appConfigDir = path.join(appRoot, "config");
+  const appConfigPath = path.join(appConfigDir, "oms.config.json");
+  const externalConfigDir = resolveOmsUserDataPaths(appRoot).configDir;
+  const externalConfigPath = path.join(externalConfigDir, "oms.config.json");
+  const configPath = fs.existsSync(externalConfigPath)
+    ? externalConfigPath
+    : appConfigPath;
 
   let fileCfg: Partial<OmsFileConfig> = {};
   try {
@@ -118,13 +124,35 @@ export function loadOmsConfig(
       if (parsed && typeof parsed === "object") {
         fileCfg = parsed as Partial<OmsFileConfig>;
       }
+      if (!fs.existsSync(externalConfigPath)) {
+        try {
+          fs.mkdirSync(externalConfigDir, { recursive: true });
+          fs.writeFileSync(
+            externalConfigPath,
+            JSON.stringify(parsed, null, 2) + "\n",
+            "utf8"
+          );
+        } catch {
+          // Non-fatal if external sync fails
+        }
+      }
     } else {
-      fs.mkdirSync(configDir, { recursive: true });
+      fs.mkdirSync(externalConfigDir, { recursive: true });
       fs.writeFileSync(
-        configPath,
+        externalConfigPath,
         JSON.stringify(DEFAULT_FILE_CONFIG, null, 2) + "\n",
         "utf8"
       );
+      try {
+        fs.mkdirSync(appConfigDir, { recursive: true });
+        fs.writeFileSync(
+          appConfigPath,
+          JSON.stringify(DEFAULT_FILE_CONFIG, null, 2) + "\n",
+          "utf8"
+        );
+      } catch {
+        // App folder may be read-only
+      }
     }
   } catch {
     fileCfg = {};
@@ -213,14 +241,19 @@ export function saveOmsConfigPatch(
   appRoot: string,
   patch: Partial<OmsFileConfig>
 ): OmsFileConfig {
-  const configDir = path.join(appRoot, "config");
-  const configPath = path.join(configDir, "oms.config.json");
+  const externalConfigDir = resolveOmsUserDataPaths(appRoot).configDir;
+  const externalConfigPath = path.join(externalConfigDir, "oms.config.json");
+  const appConfigDir = path.join(appRoot, "config");
+  const appConfigPath = path.join(appConfigDir, "oms.config.json");
+  const readSource = fs.existsSync(externalConfigPath)
+    ? externalConfigPath
+    : appConfigPath;
   const current = loadOmsConfig(appRoot);
 
   let rawExisting: Record<string, unknown> = {};
   try {
-    if (fs.existsSync(configPath)) {
-      rawExisting = JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<
+    if (fs.existsSync(readSource)) {
+      rawExisting = JSON.parse(fs.readFileSync(readSource, "utf8")) as Record<
         string,
         unknown
       >;
@@ -272,12 +305,16 @@ export function saveOmsConfigPatch(
     virtualHost: nextVhost,
   };
 
-  fs.mkdirSync(configDir, { recursive: true });
-  fs.writeFileSync(
-    configPath,
-    JSON.stringify(nextConfig, null, 2) + "\n",
-    "utf8"
-  );
+  const encoded = JSON.stringify(nextConfig, null, 2) + "\n";
+  fs.mkdirSync(externalConfigDir, { recursive: true });
+  fs.writeFileSync(externalConfigPath, encoded, "utf8");
+
+  try {
+    fs.mkdirSync(appConfigDir, { recursive: true });
+    fs.writeFileSync(appConfigPath, encoded, "utf8");
+  } catch {
+    // Non-fatal if install folder is read-only
+  }
 
   return nextConfig;
 }

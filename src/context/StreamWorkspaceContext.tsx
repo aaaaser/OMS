@@ -2,6 +2,7 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -10,8 +11,13 @@ import { DASHBOARD_METRICS } from "../data/mockData";
 import { getOverlayStyleById } from "../data/overlayStyles";
 import { eventService } from "../services/eventService";
 import { overlayConfigService } from "../services/overlayConfigService";
+import { sendOverlayConfigUpdate } from "../services/overlayRealtime";
 import { overlayService } from "../services/overlayService";
 import { serverService } from "../services/serverService";
+import {
+  WORKSPACE_HYDRATED_EVENT,
+  workspacePersistence,
+} from "../services/workspacePersistence";
 import {
   AppSettings,
   Overlay,
@@ -24,6 +30,7 @@ import {
   StreamEvent,
 } from "../types/stream";
 import type { OMSGiftEvent, TikTokConnectionState } from "../types/tiktok";
+import type { WorkspaceHydrationResponse } from "../types/workspace";
 
 type ToastMessage = {
   id: string;
@@ -109,7 +116,7 @@ export function StreamWorkspaceProvider({
     Record<OverlayEventType, OverlayConfig>
   >(() => overlayConfigService.loadAllConfigs());
 
-  const [selectedPreviewOverlayId, setSelectedPreviewOverlayId] =
+  const [selectedPreviewOverlayId, setSelectedPreviewOverlayIdState] =
     useState<string>("ovl-main-stream");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [editingOverlay, setEditingOverlay] = useState<Overlay | null>(null);
@@ -125,6 +132,65 @@ export function StreamWorkspaceProvider({
   const [tikTokGiftEvents, setTikTokGiftEvents] = useState<OMSGiftEvent[]>([]);
   const [tikTokActionLoading, setTikTokActionLoading] = useState(false);
   const seenTikTokEventIdsRef = useRef<Set<string>>(new Set());
+
+  const applyHydratedWorkspace = useCallback(
+    (payload: WorkspaceHydrationResponse) => {
+      const ws = payload.workspace;
+      if (ws.overlaySettings.scenes && ws.overlaySettings.scenes.length > 0) {
+        setOverlays(ws.overlaySettings.scenes);
+      }
+      setEventConfigs(ws.alertSettings);
+      setSettings((prev) => ({
+        ...prev,
+        appName: ws.appSettings.appName,
+        theme: ws.appSettings.theme,
+        localServerPort: ws.appSettings.localServerPort,
+      }));
+      if (ws.appSettings.selectedPreviewOverlayId) {
+        setSelectedPreviewOverlayIdState(
+          ws.appSettings.selectedPreviewOverlayId
+        );
+      }
+      const savedUser = ws.connectionSettings?.lastTikTokUsername;
+      if (savedUser) {
+        setTikTokState((prev) =>
+          prev.username || prev.status === "LIVE" || prev.status === "Connected"
+            ? prev
+            : { ...prev, username: savedUser }
+        );
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    let active = true;
+    void workspacePersistence.hydrateFromServer().then((payload) => {
+      if (active && payload) {
+        applyHydratedWorkspace(payload);
+      }
+    });
+
+    const handleHydrated = (event: Event) => {
+      const custom = event as CustomEvent<WorkspaceHydrationResponse>;
+      if (custom.detail?.workspace) {
+        applyHydratedWorkspace(custom.detail);
+      }
+    };
+
+    window.addEventListener(WORKSPACE_HYDRATED_EVENT, handleHydrated);
+    return () => {
+      active = false;
+      window.removeEventListener(WORKSPACE_HYDRATED_EVENT, handleHydrated);
+    };
+  }, [applyHydratedWorkspace]);
+
+  const setSelectedPreviewOverlayId = useCallback((id: string) => {
+    setSelectedPreviewOverlayIdState(id);
+    workspacePersistence.saveAppSettingsPatch({
+      selectedPreviewOverlayId: id,
+    });
+  }, []);
 
   const showToast = useCallback((text: string) => {
     const id = String(Date.now());
@@ -148,7 +214,14 @@ export function StreamWorkspaceProvider({
     template: OverlayTemplate;
   }) => {
     const created = overlayService.createOverlay(input);
-    setOverlays((prev) => [created, ...prev]);
+    setOverlays((prev) => {
+      const next = [created, ...prev];
+      workspacePersistence.saveOverlaySettingsPatch(
+        { scenes: next },
+        { immediate: true }
+      );
+      return next;
+    });
     setIsCreateModalOpen(false);
     showToast(`Created overlay "${created.name}"`);
   };
@@ -157,11 +230,16 @@ export function StreamWorkspaceProvider({
     id: string,
     updates: Partial<Pick<Overlay, "name" | "type" | "template" | "active">>
   ) => {
-    setOverlays((prev) =>
-      prev.map((item) =>
+    setOverlays((prev) => {
+      const next = prev.map((item) =>
         item.id === id ? { ...item, ...updates, updatedAt: "Just now" } : item
-      )
-    );
+      );
+      workspacePersistence.saveOverlaySettingsPatch(
+        { scenes: next },
+        { immediate: true }
+      );
+      return next;
+    });
     setEditingOverlay(null);
     showToast("Overlay changes saved");
   };
@@ -170,22 +248,34 @@ export function StreamWorkspaceProvider({
     const copy = overlayService.duplicateOverlay(overlay);
     setOverlays((prev) => {
       const index = prev.findIndex((item) => item.id === overlay.id);
-      if (index === -1) return [copy, ...prev];
       const next = [...prev];
-      next.splice(index + 1, 0, copy);
+      if (index === -1) {
+        next.unshift(copy);
+      } else {
+        next.splice(index + 1, 0, copy);
+      }
+      workspacePersistence.saveOverlaySettingsPatch(
+        { scenes: next },
+        { immediate: true }
+      );
       return next;
     });
     showToast(`Duplicated "${overlay.name}"`);
   };
 
   const toggleOverlayActive = (id: string) => {
-    setOverlays((prev) =>
-      prev.map((item) =>
+    setOverlays((prev) => {
+      const next = prev.map((item) =>
         item.id === id
           ? { ...item, active: !item.active, updatedAt: "Just now" }
           : item
-      )
-    );
+      );
+      workspacePersistence.saveOverlaySettingsPatch(
+        { scenes: next },
+        { immediate: true }
+      );
+      return next;
+    });
   };
 
   const triggerMockEvent = (type: OverlayType): StreamEvent => {
@@ -207,7 +297,14 @@ export function StreamWorkspaceProvider({
           color: style?.defaultBgColor ?? current.background.color,
         },
       };
-      overlayConfigService.saveConfig(updated);
+      overlayConfigService.saveConfig(updated, { immediate: true });
+      sendOverlayConfigUpdate(
+        `oms-live-${eventType}`,
+        updated as unknown as Record<string, unknown>,
+        updated.enabled,
+        undefined,
+        { immediate: true }
+      );
       return {
         ...prev,
         [eventType]: updated,
@@ -225,7 +322,14 @@ export function StreamWorkspaceProvider({
         ...current,
         enabled: !current.enabled,
       };
-      overlayConfigService.saveConfig(updated);
+      overlayConfigService.saveConfig(updated, { immediate: true });
+      sendOverlayConfigUpdate(
+        `oms-live-${eventType}`,
+        updated as unknown as Record<string, unknown>,
+        updated.enabled,
+        undefined,
+        { immediate: true }
+      );
       return {
         ...prev,
         [eventType]: updated,
@@ -237,16 +341,39 @@ export function StreamWorkspaceProvider({
     eventType: OverlayEventType,
     updater: (prev: OverlayConfig) => OverlayConfig
   ) => {
-    setEventConfigs((prev) => ({
-      ...prev,
-      [eventType]: updater(prev[eventType]),
-    }));
+    setEventConfigs((prev) => {
+      const nextConfig = updater(prev[eventType]);
+      overlayConfigService.saveConfig(nextConfig, {
+        editorKey: `alert:${eventType}`,
+        draftPayload: {
+          type: "alert",
+          eventType,
+          config: nextConfig,
+        },
+      });
+      sendOverlayConfigUpdate(
+        `oms-live-${eventType}`,
+        nextConfig as unknown as Record<string, unknown>,
+        nextConfig.enabled
+      );
+      return {
+        ...prev,
+        [eventType]: nextConfig,
+      };
+    });
   };
 
   const saveEventConfig = (eventType: OverlayEventType) => {
     setEventConfigs((prev) => {
       const current = prev[eventType];
-      overlayConfigService.saveConfig(current);
+      overlayConfigService.saveConfig(current, { immediate: true });
+      sendOverlayConfigUpdate(
+        `oms-live-${eventType}`,
+        current as unknown as Record<string, unknown>,
+        current.enabled,
+        undefined,
+        { immediate: true }
+      );
       return prev;
     });
     showToast(`Saved ${eventType} overlay configuration`);
@@ -254,6 +381,13 @@ export function StreamWorkspaceProvider({
 
   const resetEventConfig = (eventType: OverlayEventType) => {
     const fresh = overlayConfigService.resetConfig(eventType);
+    sendOverlayConfigUpdate(
+      `oms-live-${eventType}`,
+      fresh as unknown as Record<string, unknown>,
+      fresh.enabled,
+      undefined,
+      { immediate: true }
+    );
     setEventConfigs((prev) => ({
       ...prev,
       [eventType]: fresh,
@@ -322,7 +456,11 @@ export function StreamWorkspaceProvider({
   };
 
   const updateSettings = (updates: Partial<AppSettings>) => {
-    setSettings((prev) => ({ ...prev, ...updates }));
+    setSettings((prev) => {
+      const next = { ...prev, ...updates };
+      workspacePersistence.saveAppSettingsPatch(updates);
+      return next;
+    });
     showToast("Workspace preferences updated");
   };
 
@@ -414,6 +552,12 @@ export function StreamWorkspaceProvider({
 
   const connectTikTok = useCallback(
     async (username: string) => {
+      const clean = username.trim().replace(/^@+/, "");
+      if (clean) {
+        workspacePersistence.saveConnectionSettingsPatch({
+          lastTikTokUsername: clean,
+        });
+      }
       setTikTokActionLoading(true);
       try {
         const res = await fetch("/api/tiktok/connect", {

@@ -7,6 +7,7 @@ import { overlayStorage } from "../services/overlayStorage";
 import type { OverlayInstance } from "../types/overlay";
 import type { OverlayConfig, OverlayEventType } from "../types/stream";
 import type { OMSCommentEvent, OMSEvent } from "../types/tiktok";
+import type { WorkspaceHydrationResponse } from "../types/workspace";
 
 export type UnifiedOverlayMode = "all" | "alert" | "chat";
 
@@ -173,6 +174,39 @@ export function UnifiedOverlayPage({ mode }: UnifiedOverlayPageProps) {
     const initialMap = resolveActiveInstancesByType();
     setInstancesByType(initialMap);
 
+    let cancelled = false;
+    void fetch("/api/workspace")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: WorkspaceHydrationResponse | null) => {
+        if (cancelled || !payload?.workspace) return;
+        const ws = payload.workspace;
+        const allTypes: OverlayEventType[] = [...ALERT_EVENT_TYPES, "comment"];
+        setInstancesByType((prev) => {
+          const next = { ...prev };
+          for (const evType of allTypes) {
+            const inst = ws.overlaySettings.instances.find(
+              (item) => item.type === evType
+            );
+            if (inst) {
+              next[evType] = inst;
+            } else if (ws.alertSettings[evType]) {
+              next[evType] = {
+                ...prev[evType],
+                config: ws.alertSettings[evType] as unknown as Record<
+                  string,
+                  unknown
+                >,
+                enabled: ws.alertSettings[evType].enabled,
+              };
+            }
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        // Ignore network errors cleanly
+      });
+
     const handleStorageChange = () => {
       setInstancesByType(resolveActiveInstancesByType());
     };
@@ -222,6 +256,7 @@ export function UnifiedOverlayPage({ mode }: UnifiedOverlayPageProps) {
     }
 
     return () => {
+      cancelled = true;
       clearTimers();
       window.removeEventListener("storage", handleStorageChange);
       for (const unsub of unsubscribers) {

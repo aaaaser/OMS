@@ -201,6 +201,7 @@ export function VerticalTextCarouselRenderer({
             const itemIndex =
               ((virtualIdx % items.length) + items.length) % items.length;
             const label = items[itemIndex] || "";
+            const itemMeta = config.textItems?.[itemIndex];
             const absOffset = Math.abs(offset);
             const isActive = offset === 0;
 
@@ -253,23 +254,43 @@ export function VerticalTextCarouselRenderer({
               config.typography.fontWeight - 100
             );
 
+            const itemOpacityMult =
+              itemMeta?.opacity !== undefined ? itemMeta.opacity / 100 : 1;
+            const itemFontSize = itemMeta?.fontSize
+              ? Math.round(itemMeta.fontSize * scale)
+              : effectiveFontSize;
+            const itemFontFamily = itemMeta?.fontFamily
+              ? resolveFontFamily(itemMeta.fontFamily)
+              : fontFamilyCss;
+            const itemOffsetX = Math.round((itemMeta?.positionX ?? 0) * scale);
+            const itemOffsetY = Math.round((itemMeta?.positionY ?? 0) * scale);
+
             return (
               <motion.div
                 key={virtualIdx}
                 initial={{
-                  y: yPx + (offset >= 0 ? rowStepPx * 0.6 : -rowStepPx * 0.6),
+                  x: itemOffsetX,
+                  y:
+                    yPx +
+                    itemOffsetY +
+                    (offset >= 0 ? rowStepPx * 0.6 : -rowStepPx * 0.6),
                   opacity: 0,
                   scale: scaleRatio * 0.9,
                   filter: `blur(${blurPx + 2}px)`,
                 }}
                 animate={{
-                  y: yPx,
-                  opacity: opacityValue,
+                  x: itemOffsetX,
+                  y: yPx + itemOffsetY,
+                  opacity: opacityValue * itemOpacityMult,
                   scale: scaleRatio,
                   filter: `blur(${blurPx}px)`,
                 }}
                 exit={{
-                  y: yPx + (offset >= 0 ? rowStepPx * 0.6 : -rowStepPx * 0.6),
+                  x: itemOffsetX,
+                  y:
+                    yPx +
+                    itemOffsetY +
+                    (offset >= 0 ? rowStepPx * 0.6 : -rowStepPx * 0.6),
                   opacity: 0,
                   scale: scaleRatio * 0.85,
                   filter: `blur(${blurPx + 2}px)`,
@@ -279,12 +300,17 @@ export function VerticalTextCarouselRenderer({
                   ease: [0.16, 1, 0.3, 1],
                 }}
                 style={{
-                  fontFamily: fontFamilyCss,
-                  fontSize: `${effectiveFontSize}px`,
-                  fontWeight: isActive ? activeWeight : inactiveWeight,
-                  color: isActive
-                    ? config.colors.active
-                    : config.colors.inactive,
+                  fontFamily: itemFontFamily,
+                  fontSize: `${itemFontSize}px`,
+                  fontWeight: isActive
+                    ? itemMeta?.fontWeight ?? activeWeight
+                    : inactiveWeight,
+                  color:
+                    itemMeta?.color && isActive
+                      ? itemMeta.color
+                      : isActive
+                        ? config.colors.active
+                        : config.colors.inactive,
                   textShadow: isActive ? activeShadow : "none",
                   transformOrigin:
                     config.typography.alignment === "left"

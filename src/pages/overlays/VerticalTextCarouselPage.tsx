@@ -11,17 +11,29 @@ import {
 } from "../../services/overlayRealtime";
 import { overlayStorage } from "../../services/overlayStorage";
 import {
+  WORKSPACE_HYDRATED_EVENT,
+  workspacePersistence,
+} from "../../services/workspacePersistence";
+import {
   DEFAULT_VERTICAL_CAROUSEL_CONFIG,
   OverlayInstance,
   VerticalTextCarouselConfig,
   VerticalTextCarouselPreset,
 } from "../../types/overlay";
+import type { WorkspaceDraftEntry } from "../../types/workspace";
+import { ensureTextItems } from "../../utils/textElements";
+
+const EDITOR_KEY = "vertical-text-carousel";
 
 function resolveCarouselInstance(
   instanceId: string | null
 ): OverlayInstance {
-  if (instanceId) {
-    const found = overlayStorage.getOverlayInstance(instanceId);
+  const savedId =
+    instanceId ??
+    workspacePersistence.getEditorState(EDITOR_KEY)?.activeInstanceId ??
+    null;
+  if (savedId) {
+    const found = overlayStorage.getOverlayInstance(savedId);
     if (found && found.type === "vertical-text-carousel") {
       return found;
     }
@@ -34,15 +46,18 @@ function normalizeCarouselConfig(
 ): VerticalTextCarouselConfig {
   const base = structuredClone(DEFAULT_VERTICAL_CAROUSEL_CONFIG);
   const raw = (instance.config ?? {}) as Partial<VerticalTextCarouselConfig>;
+  const rawItems =
+    Array.isArray(raw.items) && raw.items.length >= 3
+      ? raw.items.slice(0, 10)
+      : base.items;
+  const { items, textItems } = ensureTextItems(rawItems, raw.textItems);
   return {
     ...base,
     ...raw,
     id: instance.id,
     type: "vertical-text-carousel",
-    items:
-      Array.isArray(raw.items) && raw.items.length >= 3
-        ? raw.items.slice(0, 10)
-        : base.items,
+    items,
+    textItems,
     animation: { ...base.animation, ...(raw.animation ?? {}) },
     typography: { ...base.typography, ...(raw.typography ?? {}) },
     colors: { ...base.colors, ...(raw.colors ?? {}) },
@@ -65,9 +80,20 @@ export function VerticalTextCarouselPage() {
   const [config, setConfig] = useState<VerticalTextCarouselConfig>(() =>
     normalizeCarouselConfig(resolveCarouselInstance(requestedInstanceId))
   );
-  const [isPlaying, setIsPlaying] = useState(true);
+  const configRef = useRef(config);
+  configRef.current = config;
+
+  const [isPlaying, setIsPlayingState] = useState<boolean>(() => {
+    const saved = workspacePersistence.getEditorState(EDITOR_KEY)?.isPlaying;
+    return typeof saved === "boolean" ? saved : true;
+  });
   const [virtualStep, setVirtualStep] = useState(0);
   const realtimeTestTimerRef = useRef<number | null>(null);
+
+  const setIsPlaying = useCallback((playing: boolean) => {
+    setIsPlayingState(playing);
+    workspacePersistence.saveEditorState(EDITOR_KEY, { isPlaying: playing });
+  }, []);
 
   const refreshInstancesList = useCallback(() => {
     setAllInstancesOfType(
@@ -75,11 +101,18 @@ export function VerticalTextCarouselPage() {
     );
   }, []);
 
-  useEffect(() => {
+  const syncFromStorage = useCallback(() => {
     const resolved = resolveCarouselInstance(requestedInstanceId);
+    const normalized = normalizeCarouselConfig(resolved);
     setActiveInstance(resolved);
-    setConfig(normalizeCarouselConfig(resolved));
+    setConfig(normalized);
+    configRef.current = normalized;
     refreshInstancesList();
+    const savedPlay =
+      workspacePersistence.getEditorState(EDITOR_KEY)?.isPlaying;
+    if (typeof savedPlay === "boolean") {
+      setIsPlayingState(savedPlay);
+    }
     sendOverlayConfigUpdate(
       resolved.id,
       resolved.config,
@@ -88,6 +121,54 @@ export function VerticalTextCarouselPage() {
       { immediate: true }
     );
   }, [requestedInstanceId, refreshInstancesList]);
+
+  useEffect(() => {
+    syncFromStorage();
+    if (requestedInstanceId) {
+      workspacePersistence.saveEditorState(EDITOR_KEY, {
+        activeInstanceId: requestedInstanceId,
+      });
+    }
+  }, [requestedInstanceId, syncFromStorage]);
+
+  useEffect(() => {
+    const handleHydrated = () => {
+      syncFromStorage();
+    };
+    const handleRestoreDraft = (event: Event) => {
+      const draft = (event as CustomEvent<WorkspaceDraftEntry>).detail;
+      if (draft?.editorKey !== EDITOR_KEY) return;
+      const draftCfg = draft.payload?.config as
+        | Partial<VerticalTextCarouselConfig>
+        | undefined;
+      if (!draftCfg) return;
+      const merged: VerticalTextCarouselConfig = {
+        ...configRef.current,
+        ...draftCfg,
+        id: activeInstance.id,
+        type: "vertical-text-carousel",
+      };
+      setConfig(merged);
+      configRef.current = merged;
+      overlayStorage.updateOverlayInstance(
+        activeInstance.id,
+        { config: merged as unknown as Record<string, unknown> },
+        { immediate: true, editorKey: EDITOR_KEY }
+      );
+      overlayStorage.saveVerticalTextCarousel(merged, {
+        immediate: true,
+        editorKey: EDITOR_KEY,
+      });
+      showToast("Recovered unsaved Vertical Carousel draft");
+    };
+
+    window.addEventListener(WORKSPACE_HYDRATED_EVENT, handleHydrated);
+    window.addEventListener("oms-restore-draft", handleRestoreDraft);
+    return () => {
+      window.removeEventListener(WORKSPACE_HYDRATED_EVENT, handleHydrated);
+      window.removeEventListener("oms-restore-draft", handleRestoreDraft);
+    };
+  }, [activeInstance.id, showToast, syncFromStorage]);
 
   useEffect(() => {
     return () => {
@@ -102,9 +183,22 @@ export function VerticalTextCarouselPage() {
       nextConfig: VerticalTextCarouselConfig,
       realtimeOptions?: SendRealtimeOptions
     ) => {
-      const updated = overlayStorage.updateOverlayInstance(activeInstance.id, {
-        config: nextConfig as unknown as Record<string, unknown>,
-      });
+      const saveOpts = {
+        immediate: Boolean(realtimeOptions?.immediate),
+        editorKey: EDITOR_KEY,
+        draftPayload: {
+          type: "vertical-text-carousel",
+          instanceId: activeInstance.id,
+          config: nextConfig,
+        },
+      };
+      const updated = overlayStorage.updateOverlayInstance(
+        activeInstance.id,
+        {
+          config: nextConfig as unknown as Record<string, unknown>,
+        },
+        saveOpts
+      );
       if (updated) {
         setActiveInstance(updated);
         refreshInstancesList();
@@ -116,7 +210,7 @@ export function VerticalTextCarouselPage() {
           realtimeOptions
         );
       }
-      overlayStorage.saveVerticalTextCarousel(nextConfig);
+      overlayStorage.saveVerticalTextCarousel(nextConfig, saveOpts);
     },
     [activeInstance.id, refreshInstancesList]
   );
@@ -124,26 +218,25 @@ export function VerticalTextCarouselPage() {
   const handleUpdate = (
     updater: (prev: VerticalTextCarouselConfig) => VerticalTextCarouselConfig
   ) => {
-    setConfig((prev) => {
-      const next = updater(prev);
-      persistConfig(next, { debounceMs: 180 });
-      return next;
-    });
+    const next = updater(configRef.current);
+    configRef.current = next;
+    setConfig(next);
+    persistConfig(next, { debounceMs: 180 });
   };
 
   const handleApplyPreset = (preset: VerticalTextCarouselPreset) => {
-    setConfig((prev) => {
-      const next: VerticalTextCarouselConfig = {
-        ...prev,
-        animation: { ...prev.animation, ...preset.patch.animation },
-        typography: { ...prev.typography, ...preset.patch.typography },
-        colors: { ...prev.colors, ...preset.patch.colors },
-        effects: { ...prev.effects, ...preset.patch.effects },
-        background: { ...prev.background, ...preset.patch.background },
-      };
-      persistConfig(next, { immediate: true });
-      return next;
-    });
+    const prev = configRef.current;
+    const next: VerticalTextCarouselConfig = {
+      ...prev,
+      animation: { ...prev.animation, ...preset.patch.animation },
+      typography: { ...prev.typography, ...preset.patch.typography },
+      colors: { ...prev.colors, ...preset.patch.colors },
+      effects: { ...prev.effects, ...preset.patch.effects },
+      background: { ...prev.background, ...preset.patch.background },
+    };
+    configRef.current = next;
+    setConfig(next);
+    persistConfig(next, { immediate: true });
     showToast(`Applied "${preset.name}" preset`);
   };
 
@@ -157,7 +250,15 @@ export function VerticalTextCarouselPage() {
   };
 
   const handleResetDefaults = () => {
-    const fresh = structuredClone(DEFAULT_VERTICAL_CAROUSEL_CONFIG);
+    const base = structuredClone(DEFAULT_VERTICAL_CAROUSEL_CONFIG);
+    const { items, textItems } = ensureTextItems(base.items);
+    const fresh: VerticalTextCarouselConfig = {
+      ...base,
+      id: activeInstance.id,
+      items,
+      textItems,
+    };
+    configRef.current = fresh;
     setConfig(fresh);
     persistConfig(fresh, { immediate: true });
     setVirtualStep(0);
@@ -183,9 +284,13 @@ export function VerticalTextCarouselPage() {
 
   const handleToggleEnabled = () => {
     const nextEnabled = !activeInstance.enabled;
-    const updated = overlayStorage.updateOverlayInstance(activeInstance.id, {
-      enabled: nextEnabled,
-    });
+    const updated = overlayStorage.updateOverlayInstance(
+      activeInstance.id,
+      {
+        enabled: nextEnabled,
+      },
+      { immediate: true }
+    );
     if (updated) {
       setActiveInstance(updated);
       refreshInstancesList();
@@ -203,6 +308,9 @@ export function VerticalTextCarouselPage() {
   };
 
   const handleSelectInstance = (id: string) => {
+    workspacePersistence.saveEditorState(EDITOR_KEY, {
+      activeInstanceId: id,
+    });
     const next = new URLSearchParams(searchParams);
     next.set("instanceId", id);
     setSearchParams(next);
@@ -214,7 +322,12 @@ export function VerticalTextCarouselPage() {
     );
     refreshInstancesList();
     setActiveInstance(created);
-    setConfig(normalizeCarouselConfig(created));
+    const normalized = normalizeCarouselConfig(created);
+    configRef.current = normalized;
+    setConfig(normalized);
+    workspacePersistence.saveEditorState(EDITOR_KEY, {
+      activeInstanceId: created.id,
+    });
     sendOverlayConfigUpdate(
       created.id,
       created.config,

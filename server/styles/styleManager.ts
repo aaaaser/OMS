@@ -353,20 +353,54 @@ export function validateOmsStylePackage(rawInput: unknown): OmsStylePackage {
 
 export class OmsStyleManager {
   private stylesDir: string;
+  private legacyCustomDir: string;
+  private legacyImportedDir: string;
+  private userStylesDir: string;
   private buckets: Record<StyleBucket, string>;
+  private migrated = false;
 
-  constructor(appRoot: string) {
+  constructor(appRoot: string, userStylesDir?: string) {
     this.stylesDir = path.join(appRoot, "styles");
+    this.legacyCustomDir = path.join(this.stylesDir, "custom");
+    this.legacyImportedDir = path.join(this.stylesDir, "imported");
+    this.userStylesDir = userStylesDir ? path.resolve(userStylesDir) : this.stylesDir;
     this.buckets = {
       "built-in": path.join(this.stylesDir, "built-in"),
-      custom: path.join(this.stylesDir, "custom"),
-      imported: path.join(this.stylesDir, "imported"),
+      custom: path.join(this.userStylesDir, "custom"),
+      imported: path.join(this.userStylesDir, "imported"),
     };
+  }
+
+  private migrateLegacyBucket(sourceDir: string, targetDir: string): void {
+    if (path.resolve(sourceDir) === path.resolve(targetDir)) return;
+    if (!fs.existsSync(sourceDir)) return;
+    let files: string[] = [];
+    try {
+      files = fs.readdirSync(sourceDir).filter((f) => f.endsWith(".omsstyle"));
+    } catch {
+      return;
+    }
+    for (const filename of files) {
+      const srcPath = path.join(sourceDir, filename);
+      const destPath = path.join(targetDir, filename);
+      if (!fs.existsSync(destPath)) {
+        try {
+          fs.copyFileSync(srcPath, destPath);
+        } catch {
+          // Non-fatal if migration copy fails
+        }
+      }
+    }
   }
 
   ensureDirectories(): void {
     for (const dir of Object.values(this.buckets)) {
       fs.mkdirSync(dir, { recursive: true });
+    }
+    if (!this.migrated) {
+      this.migrated = true;
+      this.migrateLegacyBucket(this.legacyCustomDir, this.buckets.custom);
+      this.migrateLegacyBucket(this.legacyImportedDir, this.buckets.imported);
     }
   }
 

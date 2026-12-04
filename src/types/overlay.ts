@@ -1,3 +1,5 @@
+import type { OmsTextItem } from "./workspace";
+
 export type CarouselDirection = "up" | "down" | "alternate";
 
 export type CarouselAlignment = "left" | "center" | "right";
@@ -15,6 +17,7 @@ export interface VerticalTextCarouselConfig {
   id: string;
   type: "vertical-text-carousel";
   items: string[];
+  textItems?: OmsTextItem[];
   animation: {
     interval: number; // seconds between steps (1 - 10)
     transitionDuration: number; // seconds (0.2 - 1.5)
@@ -251,6 +254,7 @@ export interface RunningTextConfig {
   id: string;
   type: "running-text";
   items: string[];
+  textItems?: OmsTextItem[];
   separator: {
     value: string;
     color: string;

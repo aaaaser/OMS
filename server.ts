@@ -17,6 +17,7 @@ import {
   isAllowedLocalOrigin,
   RealtimeBroker,
 } from "./server/realtimeServer.ts";
+import { OmsWorkspaceStore } from "./server/storage/workspaceStore.ts";
 import { OmsStyleManager } from "./server/styles/styleManager.ts";
 import { TikTokLiveService } from "./server/tiktok/TikTokConnector.ts";
 import {
@@ -37,6 +38,11 @@ import type {
   OMSEventType,
   OMSGiftEvent,
 } from "./src/types/tiktok.ts";
+import {
+  WORKSPACE_SCHEMA_VERSION,
+  WORKSPACE_SECTION_KEYS,
+  type WorkspaceSectionKey,
+} from "./src/types/workspace.ts";
 
 const appRoot = resolveAppRoot(import.meta.url);
 const envLocalPath = path.resolve(appRoot, ".env.local");
@@ -89,7 +95,15 @@ async function startServer() {
   const logger = new OmsFileLogger(appRoot);
   logger.init();
 
-  const styleManager = new OmsStyleManager(appRoot);
+  const workspaceStore = new OmsWorkspaceStore(appRoot);
+  logger.info(
+    `[WORKSPACE] Persistent storage initialized at: ${workspaceStore.paths.workspaceDir}`
+  );
+
+  const styleManager = new OmsStyleManager(
+    appRoot,
+    workspaceStore.paths.stylesDir
+  );
   styleManager.ensureDirectories();
 
   const extraAllowedOrigins = process.env.APP_URL ? [process.env.APP_URL] : [];
@@ -109,7 +123,7 @@ async function startServer() {
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader(
         "Access-Control-Allow-Methods",
-        "GET, POST, PATCH, DELETE, OPTIONS"
+        "GET, POST, PUT, PATCH, DELETE, OPTIONS"
       );
       res.setHeader("Access-Control-Allow-Headers", "Content-Type");
     }
@@ -134,8 +148,9 @@ async function startServer() {
     next();
   });
 
-  // Styles API handles base64 media packages up to 2MB safely
+  // Styles & Workspace APIs handle rich workspace snapshots / media packages
   app.use("/api/styles", express.json({ limit: "2500kb" }));
+  app.use("/api/workspace", express.json({ limit: "2048kb" }));
   app.use(express.json({ limit: "32kb" }));
 
   const httpServer = http.createServer(app);
@@ -143,6 +158,7 @@ async function startServer() {
 
   // Single shared RealtimeBroker serving same-origin /ws (and standalone WS port in dev)
   const broker = new RealtimeBroker();
+  broker.seedOverlayConfigs(workspaceStore.getRealtimeSeedMessages());
   const wss = attachBrokerToHttpServer(
     broker,
     httpServer,
@@ -275,6 +291,157 @@ async function startServer() {
     });
   });
 
+  // Persistent Workspace & Auto-Save Routes
+  const validSectionSet = new Set<string>(WORKSPACE_SECTION_KEYS);
+
+  app.get("/api/workspace", (_req, res) => {
+    res.json(workspaceStore.getHydrationPayload());
+  });
+
+  app.get("/api/workspace/overlay/:id", (req, res) => {
+    const resolved = workspaceStore.resolveOverlayForRenderer(req.params.id);
+    if (!resolved.instance && !resolved.alertFallback) {
+      res.status(404).json({ error: "Overlay instance not found." });
+      return;
+    }
+    res.json(resolved);
+  });
+
+  app.put("/api/workspace/section/:section", (req, res) => {
+    const section = req.params.section;
+    if (!validSectionSet.has(section)) {
+      res.status(400).json({ error: `Unknown workspace section: ${section}` });
+      return;
+    }
+    try {
+      const payload =
+        req.body && typeof req.body === "object" && "data" in req.body
+          ? (req.body as Record<string, unknown>).data
+          : req.body;
+      workspaceStore.updateSection(section as WorkspaceSectionKey, payload);
+      if (section === "overlay-settings" || section === "alert-settings") {
+        broker.seedOverlayConfigs(workspaceStore.getRealtimeSeedMessages(), true);
+      }
+      res.json(workspaceStore.getHydrationPayload());
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error ? err.message : "Failed to persist workspace section.",
+      });
+    }
+  });
+
+  app.post("/api/workspace/flush", (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const sections =
+        body.sections && typeof body.sections === "object"
+          ? body.sections
+          : body;
+      workspaceStore.flushBatch(sections);
+
+      if (Array.isArray(body.clearDraftKeys)) {
+        for (const key of body.clearDraftKeys) {
+          if (typeof key === "string" && key.trim()) {
+            workspaceStore.clearDraft(key);
+          }
+        }
+      }
+
+      broker.seedOverlayConfigs(workspaceStore.getRealtimeSeedMessages(), true);
+      res.json(workspaceStore.getHydrationPayload());
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error ? err.message : "Failed to flush workspace batch.",
+      });
+    }
+  });
+
+  app.put("/api/workspace/draft/:editorKey", (req, res) => {
+    try {
+      const payload =
+        req.body && typeof req.body === "object" && "payload" in req.body
+          ? (req.body as Record<string, unknown>).payload
+          : req.body;
+      const entry = workspaceStore.saveDraft(req.params.editorKey, payload);
+      res.json({ draft: entry });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : "Failed to save editor draft.",
+      });
+    }
+  });
+
+  app.delete("/api/workspace/draft/:editorKey", (req, res) => {
+    workspaceStore.clearDraft(req.params.editorKey);
+    res.json({ cleared: true });
+  });
+
+  app.get("/api/workspace/backups", (_req, res) => {
+    res.json({
+      backups: workspaceStore.listBackups(),
+      userDataDir: workspaceStore.paths.userDataDir,
+    });
+  });
+
+  app.post("/api/workspace/backups", (_req, res) => {
+    try {
+      const backup = workspaceStore.createBackup("manual");
+      logger.info(`[WORKSPACE] Created manual backup: ${backup.filename}`);
+      res.status(201).json({
+        backup,
+        backups: workspaceStore.listBackups(),
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : "Unable to create backup.",
+      });
+    }
+  });
+
+  app.post("/api/workspace/restore", (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      if (typeof body.backupId === "string" && body.backupId.trim()) {
+        workspaceStore.restoreBackupById(body.backupId.trim());
+      } else if (body.snapshot && typeof body.snapshot === "object") {
+        workspaceStore.restoreFromSnapshotPayload(body.snapshot);
+      } else {
+        res.status(400).json({
+          error: "Provide either backupId or snapshot object to restore.",
+        });
+        return;
+      }
+
+      broker.seedOverlayConfigs(workspaceStore.getRealtimeSeedMessages(), true);
+      logger.info("[WORKSPACE] Restored workspace snapshot from backup.");
+      res.json(workspaceStore.getHydrationPayload());
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error ? err.message : "Failed to restore workspace backup.",
+      });
+    }
+  });
+
+  app.get("/api/workspace/export", (_req, res) => {
+    const snapshot = workspaceStore.getSnapshot();
+    const envelope = {
+      format: "oms-workspace-backup/1.0",
+      schemaVersion: WORKSPACE_SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
+      workspace: snapshot,
+    };
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="oms-workspace-backup-${stamp}.json"`
+    );
+    res.send(JSON.stringify(envelope, null, 2));
+  });
+
   // .omsstyle Local Management Routes
   app.get("/api/styles", (_req, res) => {
     res.json(styleManager.listAll());
@@ -362,6 +529,7 @@ async function startServer() {
       return;
     }
 
+    workspaceStore.setLastTikTokUsername(rawUsername);
     const state = await tikTokService.connect(rawUsername);
     res.json({ state });
   });

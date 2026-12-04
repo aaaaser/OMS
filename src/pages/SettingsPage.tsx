@@ -1,16 +1,26 @@
 import {
   AlertCircle,
   CheckCircle2,
+  Download,
   Globe,
+  HardDrive,
   Monitor,
   Palette,
   Radio,
   RefreshCw,
+  RotateCcw,
+  Save,
   Server,
   Sliders,
+  Upload,
 } from "lucide-react";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useStreamWorkspace } from "../context/StreamWorkspaceContext";
+import {
+  useWorkspaceMeta,
+  useWorkspaceSaveStatus,
+  workspacePersistence,
+} from "../services/workspacePersistence";
 import {
   checkLocalHostnameAccess,
   DEFAULT_LOCAL_OVERLAY_URL,
@@ -39,7 +49,10 @@ type ServerConfigResponse = {
 
 export function SettingsPage() {
   const { settings, updateSettings, showToast } = useStreamWorkspace();
+  const workspaceMeta = useWorkspaceMeta();
+  const saveState = useWorkspaceSaveStatus();
   const [appName, setAppName] = useState(settings.appName);
+  const appNameTouchedRef = useRef(false);
   const [port, setPort] = useState(String(settings.localServerPort));
   const [autoOpenBrowser, setAutoOpenBrowser] = useState(true);
   const [activePort, setActivePort] = useState<number | null>(null);
@@ -47,9 +60,17 @@ export function SettingsPage() {
   const [serverMode, setServerMode] = useState<string>("local");
   const [restartNotice, setRestartNotice] = useState<string | null>(null);
   const [savingServerConfig, setSavingServerConfig] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
   const [hostCheckStatus, setHostCheckStatus] = useState<
     "idle" | "checking" | "ready" | "error"
   >("idle");
+
+  useEffect(() => {
+    if (!appNameTouchedRef.current) {
+      setAppName(settings.appName);
+    }
+  }, [settings.appName]);
 
   const isOnline = settings.localServerStatus === "online";
   const localOverlayUrl =
@@ -139,6 +160,91 @@ export function SettingsPage() {
     }
   };
 
+  const handleCreateBackup = async () => {
+    setBackupBusy(true);
+    try {
+      const created = await workspacePersistence.createManualBackup();
+      if (created) {
+        showToast(`Created workspace backup (${created.filename})`);
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Failed to create workspace backup."
+      );
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleExportWorkspace = async () => {
+    setBackupBusy(true);
+    try {
+      await workspacePersistence.flushPending(false);
+      const res = await fetch("/api/workspace/export");
+      if (!res.ok) {
+        throw new Error("Unable to export workspace snapshot.");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `oms-workspace-backup-${new Date()
+        .toISOString()
+        .slice(0, 10)}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      showToast("Exported workspace backup file");
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Failed to export workspace backup."
+      );
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleImportBackupFile = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setBackupBusy(true);
+    try {
+      const raw = await file.text();
+      const parsed = JSON.parse(raw) as unknown;
+      await workspacePersistence.restoreFromSnapshotPayload(parsed);
+      appNameTouchedRef.current = false;
+      showToast("Restored workspace from backup file");
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : "Selected file is not a valid OMS workspace backup."
+      );
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleRestoreBackupById = async (backupId: string) => {
+    setBackupBusy(true);
+    try {
+      await workspacePersistence.restoreBackupById(backupId);
+      appNameTouchedRef.current = false;
+      showToast("Workspace restored from backup snapshot");
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Unable to restore selected backup."
+      );
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
   return (
     <div className="max-w-3xl space-y-6">
       <form onSubmit={handleSaveGeneral} className="space-y-6">
@@ -167,7 +273,12 @@ export function SettingsPage() {
               id="settings-app-name"
               type="text"
               value={appName}
-              onChange={(e) => setAppName(e.target.value)}
+              onChange={(e) => {
+                appNameTouchedRef.current = true;
+                const nextName = e.target.value;
+                setAppName(nextName);
+                updateSettings({ appName: nextName.trim() || "Oh My Stream" });
+              }}
               className="w-full rounded-lg border border-white/12 bg-[#090A0F] px-3.5 py-2 text-sm text-white focus:border-[#7C5CFF] focus:outline-none"
             />
           </div>
@@ -390,6 +501,139 @@ export function SettingsPage() {
                 : "Check Local Host"}
             </span>
           </button>
+        </div>
+      </section>
+
+      {/* Workspace Storage, Auto-Save & Backups */}
+      <section className="rounded-xl border border-white/[0.08] bg-[#11131B] p-6">
+        <div className="flex flex-col justify-between gap-3 border-b border-white/[0.07] pb-4 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-2.5">
+            <HardDrive className="h-4 w-4 text-[#A78BFA]" aria-hidden="true" />
+            <div>
+              <h2 className="font-display text-base font-semibold text-white">
+                Workspace Storage & Backups
+              </h2>
+              <p className="text-xs text-zinc-400">
+                Persisted automatically outside the application install directory
+              </p>
+            </div>
+          </div>
+
+          <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#090A0F] px-2.5 py-1 text-[11px] font-medium text-zinc-300">
+            Schema v{workspaceMeta.storageInfo?.schemaVersion ?? 1} ·{" "}
+            {saveState.status === "saving"
+              ? "Saving..."
+              : saveState.status === "error"
+                ? "Save failed"
+                : "Synced"}
+          </span>
+        </div>
+
+        <dl className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="rounded-lg border border-white/[0.07] bg-[#090A0F] px-3.5 py-3">
+            <dt className="text-[11px] font-medium text-zinc-500 uppercase">
+              External Data Directory
+            </dt>
+            <dd className="mt-1 truncate font-mono text-xs text-zinc-200 select-all">
+              {workspaceMeta.storageInfo?.workspaceDir ?? "Initializing..."}
+            </dd>
+          </div>
+
+          <div className="rounded-lg border border-white/[0.07] bg-[#090A0F] px-3.5 py-3">
+            <dt className="text-[11px] font-medium text-zinc-500 uppercase">
+              Last Auto-Save
+            </dt>
+            <dd className="mt-1 font-mono text-xs text-zinc-200 tabular-nums">
+              {saveState.lastSavedAt
+                ? new Date(saveState.lastSavedAt).toLocaleString()
+                : "Not saved yet"}
+            </dd>
+          </div>
+        </dl>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={backupBusy}
+            onClick={handleCreateBackup}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#7C5CFF] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#6D4AFF] disabled:opacity-50 cursor-pointer"
+          >
+            <Save className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Create Backup Now</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={backupBusy}
+            onClick={handleExportWorkspace}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-zinc-100 transition-colors hover:bg-white/[0.08] disabled:opacity-50 cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Export Backup (.json)</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={backupBusy}
+            onClick={() => restoreInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-zinc-100 transition-colors hover:bg-white/[0.08] disabled:opacity-50 cursor-pointer"
+          >
+            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Import / Restore (.json)</span>
+          </button>
+
+          <input
+            ref={restoreInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleImportBackupFile}
+            className="hidden"
+          />
+        </div>
+
+        <div className="mt-5 border-t border-white/[0.07] pt-4">
+          <p className="text-xs font-medium text-zinc-300">
+            Recent Automatic & Manual Backups ({workspaceMeta.backups.length})
+          </p>
+
+          {workspaceMeta.backups.length === 0 ? (
+            <p className="mt-2 text-xs text-zinc-500">
+              No backup snapshots recorded yet.
+            </p>
+          ) : (
+            <ul className="mt-2.5 divide-y divide-white/[0.06] rounded-lg border border-white/[0.07] bg-[#090A0F]">
+              {workspaceMeta.backups.slice(0, 6).map((b) => (
+                <li
+                  key={b.id}
+                  className="flex flex-col justify-between gap-2 px-3.5 py-2.5 text-xs sm:flex-row sm:items-center"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate font-mono text-zinc-200">
+                        {b.filename}
+                      </span>
+                      <span className="rounded bg-white/[0.07] px-1.5 py-0.5 text-[10px] font-medium uppercase text-zinc-300">
+                        {b.reason}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-zinc-500">
+                      {new Date(b.createdAt).toLocaleString()} ·{" "}
+                      {Math.max(1, Math.round(b.sizeBytes / 1024))} KB
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={backupBusy}
+                    onClick={() => handleRestoreBackupById(b.id)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition-colors hover:border-[#7C5CFF]/50 hover:bg-[#7C5CFF]/15 hover:text-white disabled:opacity-50 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                    <span>Restore</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </section>
 

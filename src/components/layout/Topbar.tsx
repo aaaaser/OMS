@@ -1,9 +1,13 @@
-import { Menu, User } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, Menu, User } from "lucide-react";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useStreamWorkspace } from "../../context/StreamWorkspaceContext";
 import { STREAM_ASSETS } from "../../data/mockData";
 import { useRealtimeStatus } from "../../services/overlayRealtime";
+import {
+  useWorkspaceSaveStatus,
+  workspacePersistence,
+} from "../../services/workspacePersistence";
 
 type TopbarProps = {
   onOpenMobileMenu: () => void;
@@ -80,16 +84,31 @@ const ROUTE_META: Record<string, { title: string; subtitle: string }> = {
   },
 };
 
+function formatSavedTime(iso: string | null): string {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+  } catch {
+    return "";
+  }
+}
+
 export function Topbar({ onOpenMobileMenu }: TopbarProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const { settings } = useStreamWorkspace();
   const [avatarError, setAvatarError] = useState(false);
   const realtimeStatus = useRealtimeStatus();
+  const saveState = useWorkspaceSaveStatus();
 
   const meta = ROUTE_META[location.pathname] ?? ROUTE_META["/"];
   const isOnline = settings.localServerStatus === "online";
   const isRealtimeConnected = realtimeStatus === "connected";
+  const savedTimeLabel = formatSavedTime(saveState.lastSavedAt);
 
   return (
     <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-white/[0.08] bg-[#0C0E14]/90 px-5 backdrop-blur-sm lg:px-7">
@@ -113,6 +132,38 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
       </div>
 
       <div className="flex shrink-0 items-center gap-3">
+        {saveState.status === "error" ? (
+          <button
+            type="button"
+            onClick={() => void workspacePersistence.retryFailedSaves()}
+            title={saveState.error || "Save failed — click to retry"}
+            className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-red-500/35 bg-red-500/10 px-2.5 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/20 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Save failed · Retry</span>
+          </button>
+        ) : saveState.status === "saving" ? (
+          <div
+            title="Saving workspace changes automatically"
+            className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-[#7C5CFF]/30 bg-[#7C5CFF]/10 px-2.5 py-1.5 text-xs font-medium text-[#C4B5FD] whitespace-nowrap shrink-0"
+          >
+            <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" aria-hidden="true" />
+            <span>Saving...</span>
+          </div>
+        ) : saveState.status === "saved" ? (
+          <div
+            title={
+              savedTimeLabel
+                ? `All changes saved externally at ${savedTimeLabel}`
+                : "All changes saved"
+            }
+            className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1.5 text-xs font-medium text-zinc-300 whitespace-nowrap shrink-0"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+            <span>All changes saved</span>
+          </div>
+        ) : null}
+
         <div
           title="Realtime WebSocket configuration sync status"
           className="hidden sm:inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-zinc-300 whitespace-nowrap shrink-0"
