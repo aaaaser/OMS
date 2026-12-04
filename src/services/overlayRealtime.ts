@@ -44,6 +44,7 @@ function resolveWebSocketCandidates(): string[] {
   const sameOriginWs = `${wsProtocol}//${window.location.host}/ws`;
   const hostname = window.location.hostname.toLowerCase();
   const isLoopbackAccess =
+    hostname === "oms.local" ||
     hostname === "oms.localhost" ||
     hostname.endsWith(".localhost") ||
     hostname === "localhost" ||
@@ -60,9 +61,9 @@ function resolveWebSocketCandidates(): string[] {
       candidates.push(envWsUrl.replace(/\/+$/, ""));
     }
   } else if (isLoopbackAccess) {
-    // Virtual host (ws://oms.localhost/ws) and local server serve WebSocket directly on same-origin /ws
+    // Primary endpoint uses same-origin /ws (e.g. ws://oms.local:3000/ws)
     candidates.push(sameOriginWs);
-    if (hostname !== "oms.localhost" && !hostname.endsWith(".localhost")) {
+    if (!hostname.endsWith(".localhost")) {
       candidates.push(`${wsProtocol}//${window.location.hostname}:${envWsPort}`);
     }
   } else if (envBaseUrl) {

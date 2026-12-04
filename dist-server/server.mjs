@@ -10,13 +10,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 var DEFAULT_VIRTUAL_HOST = {
-  enabled: true,
-  hostname: "oms.localhost",
+  enabled: false,
+  hostname: "oms.local",
   port: 80
 };
 var DEFAULT_FILE_CONFIG = {
   host: "127.0.0.1",
-  port: 8765,
+  port: 3e3,
   autoOpenBrowser: true,
   allowLan: false,
   virtualHost: DEFAULT_VIRTUAL_HOST
@@ -42,7 +42,7 @@ function isValidVirtualHostPort(port) {
 function sanitizeVirtualHostname(raw) {
   if (typeof raw !== "string") return DEFAULT_VIRTUAL_HOST.hostname;
   const cleaned = raw.trim().toLowerCase();
-  if (cleaned === "oms.localhost" || /^[a-z0-9-]+\.localhost$/.test(cleaned)) {
+  if (cleaned === "oms.local" || cleaned === "oms.localhost" || /^[a-z0-9-]+\.(local|localhost)$/.test(cleaned)) {
     return cleaned;
   }
   return DEFAULT_VIRTUAL_HOST.hostname;
@@ -2348,6 +2348,7 @@ async function startServer() {
     broker.broadcastDashboardEvent(event);
   });
   app.get("/health", (_req, res) => {
+    const primaryUrl2 = vhostHandle?.url ?? `http://oms.local:${boundPort}/`;
     res.json({
       status: "ok",
       app: "Oh My Stream",
@@ -2355,6 +2356,7 @@ async function startServer() {
       mode: config.mode,
       host: config.host,
       port: boundPort,
+      url: primaryUrl2,
       virtualHost: vhostHandle ? {
         enabled: true,
         active: true,
@@ -2365,9 +2367,9 @@ async function startServer() {
       } : {
         enabled: config.virtualHost.enabled,
         active: false,
-        hostname: config.virtualHost.hostname,
-        port: config.virtualHost.port,
-        url: null
+        hostname: "oms.local",
+        port: boundPort,
+        url: primaryUrl2
       },
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: (/* @__PURE__ */ new Date()).toISOString()
@@ -2375,6 +2377,7 @@ async function startServer() {
   });
   app.get("/api/config", (_req, res) => {
     const latest = loadOmsConfig(appRoot);
+    const primaryUrl2 = vhostHandle?.url ?? `http://oms.local:${boundPort}/`;
     res.json({
       config: {
         host: latest.host,
@@ -2384,7 +2387,7 @@ async function startServer() {
         virtualHost: latest.virtualHost
       },
       activePort: boundPort,
-      virtualHostUrl: vhostHandle?.url ?? null,
+      virtualHostUrl: primaryUrl2,
       mode: latest.mode,
       logPath: "logs/oms.log"
     });
@@ -2644,7 +2647,7 @@ async function startServer() {
       process.exit(1);
     }
   }
-  const primaryUrl = vhostHandle?.url ?? `http://localhost:${boundPort}/`;
+  const primaryUrl = vhostHandle?.url ?? `http://oms.local:${boundPort}/`;
   try {
     fs4.mkdirSync(path4.dirname(runtimeFilePath), { recursive: true });
     fs4.writeFileSync(
@@ -2672,7 +2675,7 @@ async function startServer() {
   } catch {
   }
   logger.info(
-    `[Oh My Stream] App server listening at ${primaryUrl} (internal=${config.host}:${boundPort}, mode=${config.mode})`
+    `[Oh My Stream] App server listening at ${primaryUrl} (bind=${config.host}:${boundPort}, mode=${config.mode})`
   );
   console.log(
     `OMS_SERVER_READY url=${primaryUrl} port=${boundPort} vhostPort=${vhostHandle?.port ?? 0}`

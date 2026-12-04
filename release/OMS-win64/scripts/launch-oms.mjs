@@ -14,63 +14,29 @@ const configPath = path.join(appRoot, "config", "oms.config.json");
 const runtimePath = path.join(appRoot, "logs", "oms.runtime.json");
 const logPath = path.join(appRoot, "logs", "oms.log");
 
+const TARGET_HOSTNAME = "oms.local";
+
 function readConfiguredDefaults() {
   try {
     if (fs.existsSync(configPath)) {
       const parsed = JSON.parse(fs.readFileSync(configPath, "utf8"));
-      const vhost =
-        parsed.virtualHost && typeof parsed.virtualHost === "object"
-          ? parsed.virtualHost
-          : {};
-      const envVhostPort = Number(process.env.OMS_VHOST_PORT);
-      const vhostPort =
-        Number.isInteger(envVhostPort) &&
-        envVhostPort >= 1 &&
-        envVhostPort <= 65535
-          ? envVhostPort
-          : typeof vhost.port === "number" &&
-              vhost.port >= 1 &&
-              vhost.port <= 65535
-            ? vhost.port
-            : 80;
-
-      const hostname =
-        typeof vhost.hostname === "string" &&
-        /^[a-z0-9-]+\.localhost$/i.test(vhost.hostname.trim())
-          ? vhost.hostname.trim().toLowerCase()
-          : "oms.localhost";
-
       return {
         port:
           typeof parsed.port === "number" &&
           parsed.port >= 1024 &&
           parsed.port <= 65535
             ? parsed.port
-            : 8765,
+            : 3000,
         autoOpenBrowser:
           typeof parsed.autoOpenBrowser === "boolean"
             ? parsed.autoOpenBrowser
             : true,
-        virtualHost: {
-          enabled:
-            typeof vhost.enabled === "boolean" ? vhost.enabled : true,
-          hostname,
-          port: vhostPort,
-        },
       };
     }
   } catch {
     // Use defaults
   }
-  return {
-    port: 8765,
-    autoOpenBrowser: true,
-    virtualHost: {
-      enabled: true,
-      hostname: "oms.localhost",
-      port: 80,
-    },
-  };
+  return { port: 3000, autoOpenBrowser: true };
 }
 
 function isLoopbackAddress(address) {
@@ -81,21 +47,17 @@ function isLoopbackAddress(address) {
   );
 }
 
-async function verifyVirtualHostDns(hostname) {
+async function checkHostnameResolvesLoopback(hostname) {
   try {
     const records = await dns.lookup(hostname, { all: true });
-    if (records.some((r) => isLoopbackAddress(r.address))) {
-      return true;
-    }
+    return records.some((r) => isLoopbackAddress(r.address));
   } catch {
-    // Some isolated Linux environments don't resolve *.localhost via getaddrinfo without systemd-resolved
+    return false;
   }
-  return false;
 }
 
-function checkVirtualHostHealth(hostname, port, connectHost) {
+function checkHealth(connectHost, port, hostHeader) {
   return new Promise((resolve) => {
-    const hostHeader = port === 80 ? hostname : `${hostname}:${port}`;
     const req = http.get(
       {
         hostname: connectHost,
@@ -121,9 +83,7 @@ function checkVirtualHostHealth(hostname, port, connectHost) {
         res.on("end", () => {
           try {
             const parsed = JSON.parse(body);
-            resolve(
-              parsed?.status === "ok" && parsed?.virtualHost?.active === true
-            );
+            resolve(parsed?.status === "ok");
           } catch {
             resolve(false);
           }
@@ -139,7 +99,11 @@ function checkVirtualHostHealth(hostname, port, connectHost) {
 }
 
 function openDefaultBrowser(url) {
-  if (!/^http:\/\/[a-z0-9-]+\.localhost(:\d{1,5})?\/?$/i.test(url)) {
+  if (
+    !/^http:\/\/(oms\.local|oms\.localhost|localhost|127\.0\.0\.1)(:\d{1,5})?\/?$/i.test(
+      url
+    )
+  ) {
     return;
   }
   if (process.env.OMS_SKIP_BROWSER_EXEC === "1") {
@@ -174,15 +138,17 @@ function openDefaultBrowser(url) {
   }
 }
 
-function printFriendlyVirtualHostFailure(vhostUrl) {
+function printFriendlyStartupFailure(targetUrl) {
   console.error("");
   console.error("Oh My Stream gagal dijalankan.");
   console.error("");
-  console.error("OMS tidak dapat membuka local virtual host:");
+  console.error("OMS tidak dapat menjalankan server pada:");
   console.error("");
-  console.error(vhostUrl);
+  console.error(targetUrl);
   console.error("");
-  console.error(`Silakan periksa ${path.relative(appRoot, logPath)} untuk detail.`);
+  console.error(
+    `Silakan periksa ${path.relative(appRoot, logPath)} untuk detail.`
+  );
   console.error("");
 }
 
@@ -194,16 +160,11 @@ async function main() {
   }
 
   const cfg = readConfiguredDefaults();
-  const vhostHostname = cfg.virtualHost.hostname;
-  const vhostPort = cfg.virtualHost.port;
-  const vhostUrl =
-    vhostPort === 80
-      ? `http://${vhostHostname}/`
-      : `http://${vhostHostname}:${vhostPort}/`;
+  const initialExpectedUrl = `http://${TARGET_HOSTNAME}:${cfg.port}/`;
 
   console.log("[Starting Oh My Stream...]");
   console.log("");
-  console.log("[Starting Local Server...]");
+  console.log(`[Starting Local Server on port ${cfg.port}...]`);
   console.log("");
 
   try {
@@ -223,6 +184,7 @@ async function main() {
     stdio: ["ignore", "pipe", "pipe"],
   });
 
+  let hintedPort = null;
   let serverExited = false;
   let childExitCode = null;
   let isReady = false;
@@ -232,7 +194,11 @@ async function main() {
     const text = String(chunk);
     for (const line of text.split(/\r?\n/)) {
       if (!line.trim()) continue;
-      if (line.includes("OMS_SERVER_READY")) continue;
+      const readyMatch = line.match(/OMS_SERVER_READY\s+url=\S+\s+port=(\d+)/);
+      if (readyMatch) {
+        hintedPort = Number(readyMatch[1]);
+        continue;
+      }
       if (line.includes("App server listening")) continue;
       console.log(line);
     }
@@ -257,7 +223,7 @@ async function main() {
     serverExited = true;
     childExitCode = code;
     if (!isReady) {
-      printFriendlyVirtualHostFailure(vhostUrl);
+      printFriendlyStartupFailure(initialExpectedUrl);
       process.exit(code ?? 1);
     }
     process.exit(code ?? 0);
@@ -286,72 +252,95 @@ async function main() {
   process.on("SIGHUP", forwardShutdown);
   process.on("SIGBREAK", forwardShutdown);
 
-  console.log("[Checking OMS...]");
+  console.log(`[Checking ${TARGET_HOSTNAME}:${cfg.port}...]`);
   console.log("");
 
-  const dnsReady = await verifyVirtualHostDns(vhostHostname);
-  const probeConnectHost = dnsReady ? vhostHostname : "127.0.0.1";
+  const omsLocalResolved = await checkHostnameResolvesLoopback(TARGET_HOSTNAME);
+  const connectHost = omsLocalResolved ? TARGET_HOSTNAME : "127.0.0.1";
 
   const startedAt = Date.now();
   const timeoutMs = 20000;
-  let vhostVerified = false;
+  let activePort = null;
 
   while (Date.now() - startedAt < timeoutMs) {
     if (serverExited) break;
 
-    let runtimeMatches = false;
+    let candidatePort = hintedPort;
     try {
       if (fs.existsSync(runtimePath)) {
         const runtimeInfo = JSON.parse(fs.readFileSync(runtimePath, "utf8"));
-        if (runtimeInfo?.pid === child.pid && runtimeInfo?.virtualHost?.url) {
-          runtimeMatches = true;
+        if (
+          runtimeInfo?.pid === child.pid &&
+          typeof runtimeInfo.port === "number"
+        ) {
+          candidatePort = runtimeInfo.port;
         }
       }
     } catch {
       // Ignore partial read race
     }
 
-    if (runtimeMatches || Date.now() - startedAt > 500) {
-      const ok = await checkVirtualHostHealth(
-        vhostHostname,
-        vhostPort,
-        probeConnectHost
+    if (candidatePort !== null) {
+      const ok = await checkHealth(
+        connectHost,
+        candidatePort,
+        `${TARGET_HOSTNAME}:${candidatePort}`
       );
       if (ok) {
-        vhostVerified = true;
+        activePort = candidatePort;
         break;
       }
     }
 
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 200));
   }
 
-  if (!vhostVerified) {
+  if (!activePort) {
     try {
       fs.mkdirSync(path.dirname(logPath), { recursive: true });
       fs.appendFileSync(
         logPath,
-        `[${new Date().toISOString()}] [ERROR] Virtual host ${vhostUrl} failed health check within 20s (dnsReady=${dnsReady}).\n`,
+        `[${new Date().toISOString()}] [ERROR] OMS server did not respond to /health within 20s.\n`,
         "utf8"
       );
     } catch {
       // Ignore log error
     }
-    printFriendlyVirtualHostFailure(vhostUrl);
+    printFriendlyStartupFailure(initialExpectedUrl);
     child.kill("SIGTERM");
     process.exit(1);
   }
 
   isReady = true;
 
+  const omsLocalDashboardUrl = `http://${TARGET_HOSTNAME}:${activePort}/`;
+  const omsLocalOverlayUrl = `http://${TARGET_HOSTNAME}:${activePort}/overlay`;
+  const browserOpenUrl = omsLocalResolved
+    ? omsLocalDashboardUrl
+    : `http://localhost:${activePort}/`;
+
   console.log("[OMS Ready]");
   console.log("");
-  console.log("Opening:");
-  console.log(vhostUrl);
+  console.log("Dashboard:");
+  console.log(omsLocalDashboardUrl);
+  console.log("");
+  console.log("Overlay:");
+  console.log(omsLocalOverlayUrl);
   console.log("");
 
+  if (!omsLocalResolved) {
+    console.warn(
+      `[Catatan] Hostname "${TARGET_HOSTNAME}" belum terpetakan ke 127.0.0.1 di sistem ini.`
+    );
+    console.warn(
+      `Jalankan "npm run setup:host" sebagai Administrator sekali agar ${omsLocalDashboardUrl} bisa dibuka langsung di browser & TikTok LIVE Studio.`
+    );
+    console.log("");
+  }
+
   if (cfg.autoOpenBrowser) {
-    openDefaultBrowser(vhostUrl);
+    console.log(`Opening: ${browserOpenUrl}`);
+    openDefaultBrowser(browserOpenUrl);
   }
 
   console.log(
@@ -370,6 +359,6 @@ main().catch((err) => {
   } catch {
     // Ignore log error
   }
-  printFriendlyVirtualHostFailure("http://oms.localhost/");
+  printFriendlyStartupFailure("http://oms.local:3000/");
   process.exit(1);
 });

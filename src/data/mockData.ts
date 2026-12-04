@@ -170,7 +170,7 @@ export const INITIAL_SETTINGS: AppSettings = {
   appName: "Oh My Stream",
   theme: "Dark",
   localServerStatus: "offline",
-  localServerPort: 8765,
+  localServerPort: 3000,
 };
 
 export const DASHBOARD_METRICS = {

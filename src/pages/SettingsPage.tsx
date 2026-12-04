@@ -94,7 +94,7 @@ export function SettingsPage() {
     const validPort =
       Number.isInteger(parsedPort) && parsedPort >= 1024 && parsedPort <= 65535
         ? parsedPort
-        : 8765;
+        : 3000;
 
     setSavingServerConfig(true);
     setRestartNotice(null);
@@ -121,7 +121,7 @@ export function SettingsPage() {
         });
         if (data.restartRequired) {
           setRestartNotice(
-            `Saved internal port ${data.config.port}. Restart Start OMS.bat to apply (http://oms.localhost/ remains the main URL).`
+            `Saved port ${data.config.port}. Restart Start OMS.bat to bind http://oms.local:${data.config.port}/ (currently active on port ${data.activePort}).`
           );
         } else {
           showToast("Saved local server configuration to config/oms.config.json");
@@ -214,7 +214,7 @@ export function SettingsPage() {
               />
               <span className={isOnline ? "text-emerald-400" : "text-zinc-400"}>
                 Status: {isOnline ? "Online" : "Offline"}
-                {activePort ? ` (${serverMode})` : ""}
+                {activePort ? ` (:${activePort} · ${serverMode})` : ""}
               </span>
             </div>
           </div>
@@ -226,10 +226,11 @@ export function SettingsPage() {
                   htmlFor="settings-server-port"
                   className="block text-sm font-medium text-zinc-200"
                 >
-                  Internal Engine Port
+                  Server Port
                 </label>
                 <p className="mt-0.5 text-xs text-zinc-400">
-                  Internal loopback port behind <span className="font-mono text-zinc-300">http://oms.localhost/</span>. Falls back automatically if busy.
+                  Default <span className="font-mono text-zinc-300">3000</span> for{" "}
+                  <span className="font-mono text-zinc-300">http://oms.local:3000</span> in TikTok LIVE Studio.
                 </p>
               </div>
               <input
@@ -249,7 +250,9 @@ export function SettingsPage() {
                   Auto-Open Browser on Launch
                 </p>
                 <p className="mt-0.5 text-xs text-zinc-400">
-                  Automatically open <span className="font-mono text-zinc-300">http://oms.localhost/</span> when starting Start OMS.bat.
+                  Automatically open{" "}
+                  <span className="font-mono text-zinc-300">http://oms.local:3000/</span>{" "}
+                  when starting Start OMS.bat.
                 </p>
               </div>
               <button
@@ -290,13 +293,13 @@ export function SettingsPage() {
         </section>
       </form>
 
-      {/* Local Virtual Host (oms.localhost) */}
+      {/* Local Overlay Server (oms.local:3000) */}
       <section className="rounded-xl border border-white/[0.08] bg-[#11131B] p-6">
         <div className="flex flex-col justify-between gap-3 border-b border-white/[0.07] pb-4 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2.5">
             <Globe className="h-4 w-4 text-[#A78BFA]" aria-hidden="true" />
             <h2 className="font-display text-base font-semibold text-white">
-              Local Virtual Host
+              Local Overlay Server
             </h2>
           </div>
 
@@ -305,7 +308,7 @@ export function SettingsPage() {
               className="h-2 w-2 rounded-full bg-emerald-400"
               aria-hidden="true"
             />
-            <span className="text-emerald-400">Active</span>
+            <span className="text-emerald-400">Running</span>
           </div>
         </div>
 
@@ -321,7 +324,7 @@ export function SettingsPage() {
 
           <div className="rounded-lg border border-white/[0.07] bg-[#090A0F] px-3.5 py-3">
             <dt className="text-[11px] font-medium text-zinc-500 uppercase">
-              Virtual Hostname
+              Hostname
             </dt>
             <dd className="mt-1 font-mono text-xs text-zinc-200">
               {LOCAL_OVERLAY_HOSTNAME}
@@ -341,7 +344,7 @@ export function SettingsPage() {
         {hostCheckStatus === "ready" && (
           <div className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300">
             <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>OMS local virtual host ({localOverlayUrl}) is reachable.</span>
+            <span>OMS local overlay URL ({localOverlayUrl}) is ready.</span>
           </div>
         )}
 
@@ -353,8 +356,11 @@ export function SettingsPage() {
             />
             <div>
               <p className="font-medium">
-                {localOverlayUrl} is not responding yet. Check logs/oms.log or
-                ensure port 80 is free on this computer.
+                oms.local is not reachable yet. Please run the local hostname
+                setup once as Administrator:
+              </p>
+              <p className="mt-1 font-mono text-[11px] text-amber-300/90">
+                npm run setup:host
               </p>
             </div>
           </div>
@@ -362,7 +368,8 @@ export function SettingsPage() {
 
         <div className="mt-5 flex flex-col justify-between gap-3 border-t border-white/[0.07] pt-4 sm:flex-row sm:items-center">
           <p className="text-xs text-zinc-400">
-            Uses standard <span className="font-mono text-zinc-300">.localhost</span> loopback resolution — no public DNS or hosts edits required.
+            Setup Windows hosts:{" "}
+            <span className="font-mono text-zinc-300">npm run setup:host</span>
           </p>
 
           <button
@@ -380,7 +387,7 @@ export function SettingsPage() {
             <span>
               {hostCheckStatus === "checking"
                 ? "Checking..."
-                : "Check Virtual Host"}
+                : "Check Local Host"}
             </span>
           </button>
         </div>
@@ -419,7 +426,7 @@ export function SettingsPage() {
                   OBS / TikTok LIVE Studio
                 </p>
                 <p className="text-xs text-zinc-500">
-                  Browser Source URLs on oms.localhost
+                  Browser Source URLs on oms.local:3000
                 </p>
               </div>
             </div>

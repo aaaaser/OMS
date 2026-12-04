@@ -15,29 +15,32 @@ export function generateOverlayId(): string {
   return `${random.slice(0, 4)}${time}`;
 }
 
-export const LOCAL_OVERLAY_HOSTNAME = "oms.localhost";
+export const LOCAL_OVERLAY_HOSTNAME = "oms.local";
 export const LOCAL_OVERLAY_HOST_IP = "127.0.0.1";
-export const DEFAULT_LOCAL_OVERLAY_URL = "http://oms.localhost";
+export const DEFAULT_LOCAL_OVERLAY_PORT = 3000;
+export const DEFAULT_LOCAL_OVERLAY_URL = "http://oms.local:3000";
 
 export function getOverlayBaseUrl(): string {
-  if (typeof window !== "undefined" && window.location?.origin) {
-    const hostname = window.location.hostname.toLowerCase();
-    if (
-      hostname === LOCAL_OVERLAY_HOSTNAME ||
-      hostname.endsWith(".localhost") ||
-      hostname === "localhost" ||
-      hostname === "127.0.0.1"
-    ) {
-      return window.location.origin;
-    }
-  }
   const envBase = import.meta.env.VITE_OVERLAY_BASE_URL as string | undefined;
   if (envBase && envBase.trim().length > 0) {
     return envBase.trim().replace(/\/+$/, "");
   }
+
   if (typeof window !== "undefined" && window.location?.origin) {
+    const hostname = window.location.hostname.toLowerCase();
+    const port = window.location.port || String(DEFAULT_LOCAL_OVERLAY_PORT);
+
+    if (hostname === LOCAL_OVERLAY_HOSTNAME) {
+      return window.location.origin;
+    }
+
+    if (hostname === "localhost" || hostname === "127.0.0.1") {
+      return `${window.location.protocol}//${LOCAL_OVERLAY_HOSTNAME}:${port}`;
+    }
+
     return window.location.origin;
   }
+
   return DEFAULT_LOCAL_OVERLAY_URL;
 }
 

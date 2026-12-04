@@ -31,14 +31,14 @@ export interface ResolvedOmsRuntimeConfig {
 }
 
 const DEFAULT_VIRTUAL_HOST: OmsVirtualHostConfig = {
-  enabled: true,
-  hostname: "oms.localhost",
+  enabled: false,
+  hostname: "oms.local",
   port: 80,
 };
 
 const DEFAULT_FILE_CONFIG: OmsFileConfig = {
   host: "127.0.0.1",
-  port: 8765,
+  port: 3000,
   autoOpenBrowser: true,
   allowLan: false,
   virtualHost: DEFAULT_VIRTUAL_HOST,
@@ -81,7 +81,11 @@ function isValidVirtualHostPort(port: unknown): port is number {
 function sanitizeVirtualHostname(raw: unknown): string {
   if (typeof raw !== "string") return DEFAULT_VIRTUAL_HOST.hostname;
   const cleaned = raw.trim().toLowerCase();
-  if (cleaned === "oms.localhost" || /^[a-z0-9-]+\.localhost$/.test(cleaned)) {
+  if (
+    cleaned === "oms.local" ||
+    cleaned === "oms.localhost" ||
+    /^[a-z0-9-]+\.(local|localhost)$/.test(cleaned)
+  ) {
     return cleaned;
   }
   return DEFAULT_VIRTUAL_HOST.hostname;

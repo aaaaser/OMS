@@ -190,6 +190,7 @@ async function startServer() {
 
   // Health & Local Server Configuration Routes
   app.get("/health", (_req, res) => {
+    const primaryUrl = vhostHandle?.url ?? `http://oms.local:${boundPort}/`;
     res.json({
       status: "ok",
       app: "Oh My Stream",
@@ -197,6 +198,7 @@ async function startServer() {
       mode: config.mode,
       host: config.host,
       port: boundPort,
+      url: primaryUrl,
       virtualHost: vhostHandle
         ? {
             enabled: true,
@@ -209,9 +211,9 @@ async function startServer() {
         : {
             enabled: config.virtualHost.enabled,
             active: false,
-            hostname: config.virtualHost.hostname,
-            port: config.virtualHost.port,
-            url: null,
+            hostname: "oms.local",
+            port: boundPort,
+            url: primaryUrl,
           },
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
@@ -220,6 +222,7 @@ async function startServer() {
 
   app.get("/api/config", (_req, res) => {
     const latest = loadOmsConfig(appRoot);
+    const primaryUrl = vhostHandle?.url ?? `http://oms.local:${boundPort}/`;
     res.json({
       config: {
         host: latest.host,
@@ -229,7 +232,7 @@ async function startServer() {
         virtualHost: latest.virtualHost,
       },
       activePort: boundPort,
-      virtualHostUrl: vhostHandle?.url ?? null,
+      virtualHostUrl: primaryUrl,
       mode: latest.mode,
       logPath: "logs/oms.log",
     });
@@ -571,7 +574,7 @@ async function startServer() {
     }
   }
 
-  const primaryUrl = vhostHandle?.url ?? `http://localhost:${boundPort}/`;
+  const primaryUrl = vhostHandle?.url ?? `http://oms.local:${boundPort}/`;
   try {
     fs.mkdirSync(path.dirname(runtimeFilePath), { recursive: true });
     fs.writeFileSync(
@@ -603,7 +606,7 @@ async function startServer() {
   }
 
   logger.info(
-    `[Oh My Stream] App server listening at ${primaryUrl} (internal=${config.host}:${boundPort}, mode=${config.mode})`
+    `[Oh My Stream] App server listening at ${primaryUrl} (bind=${config.host}:${boundPort}, mode=${config.mode})`
   );
   console.log(
     `OMS_SERVER_READY url=${primaryUrl} port=${boundPort} vhostPort=${vhostHandle?.port ?? 0}`

@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-title Oh My Stream - Local Virtual Host
+title Oh My Stream - oms.local:3000
 cd /d "%~dp0"
 
 set "NODE_BIN="

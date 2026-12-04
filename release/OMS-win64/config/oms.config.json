@@ -1,11 +1,11 @@
 {
   "host": "127.0.0.1",
-  "port": 8765,
+  "port": 3000,
   "autoOpenBrowser": true,
   "allowLan": false,
   "virtualHost": {
-    "enabled": true,
-    "hostname": "oms.localhost",
+    "enabled": false,
+    "hostname": "oms.local",
     "port": 80
   }
 }
