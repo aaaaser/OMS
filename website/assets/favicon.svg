@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#0B0D14" />
+  <rect x="2" y="2" width="60" height="60" rx="12" stroke="url(#oms-grad)" stroke-width="2.5" />
+  <path
+    d="M19 32C19 24.8203 24.8203 19 32 19C39.1797 19 45 24.8203 45 32C45 39.1797 39.1797 45 32 45"
+    stroke="url(#oms-grad)"
+    stroke-width="4.5"
+    stroke-linecap="round"
+  />
+  <path
+    d="M25.5 32C25.5 28.4101 28.4101 25.5 32 25.5C35.5899 25.5 38.5 28.4101 38.5 32C38.5 35.5899 35.5899 38.5 32 38.5"
+    stroke="#E5E7EB"
+    stroke-width="3.5"
+    stroke-linecap="round"
+  />
+  <polygon points="30,29 36,32 30,35" fill="#38BDF8" />
+  <defs>
+    <linearGradient id="oms-grad" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7C5CFF" />
+      <stop offset="1" stop-color="#38BDF8" />
+    </linearGradient>
+  </defs>
+</svg>

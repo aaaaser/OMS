@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Features — Oh My Stream (OMS)</title>
+    <meta
+      name="description"
+      content="Explore Oh My Stream features: customizable stream alerts, individual Browser Source URLs, real-time WebSocket sync, .omsstyle packages, and local auto-save."
+    />
+    <meta name="theme-color" content="#07080D" />
+    <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+    <link rel="canonical" href="https://ohmystream.vercel.app/features" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Oh My Stream" />
+    <meta property="og:title" content="Features — Oh My Stream (OMS)" />
+    <meta
+      property="og:description"
+      content="Real-time alerts, overlay management, structured text editing, .omsstyle theme packages, and local Windows architecture."
+    />
+    <meta property="og:image" content="https://ohmystream.vercel.app/assets/images/studio-backdrop.jpg" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Features — Oh My Stream (OMS)" />
+    <meta
+      name="twitter:description"
+      content="Explore every live feature built into Oh My Stream for TikTok LIVE Studio and OBS."
+    />
+    <meta name="twitter:image" content="https://ohmystream.vercel.app/assets/images/studio-backdrop.jpg" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/css/main.css" />
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a href="/" class="brand-link">
+          <img src="/assets/favicon.svg" alt="" width="30" height="30" class="brand-mark" aria-hidden="true" />
+          <span>Oh My Stream</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary navigation">
+          <a href="/features">Features</a>
+          <a href="/styles">Styles</a>
+          <a href="/docs">Docs</a>
+          <a href="/changelog">Changelog</a>
+          <a href="/about">About</a>
+        </nav>
+
+        <div class="header-actions">
+          <a href="/download" class="btn btn-primary btn-sm">Download</a>
+          <button
+            id="mobile-menu-toggle"
+            type="button"
+            class="mobile-menu-btn"
+            aria-expanded="false"
+            aria-controls="mobile-nav-drawer"
+            aria-label="Open navigation menu"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <line x1="4" y1="7" x2="20" y2="7"></line>
+              <line x1="4" y1="12" x2="20" y2="12"></line>
+              <line x1="4" y1="17" x2="20" y2="17"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <nav id="mobile-nav-drawer" class="mobile-drawer" aria-label="Mobile navigation" hidden>
+        <div class="mobile-drawer-links">
+          <a href="/">Home</a>
+          <a href="/features">Features</a>
+          <a href="/styles">Styles</a>
+          <a href="/download">Download</a>
+          <a href="/docs">Documentation</a>
+          <a href="/changelog">Changelog</a>
+          <a href="/about">About</a>
+        </div>
+      </nav>
+    </header>
+
+    <main id="main-content">
+      <section class="page-hero">
+        <div class="container">
+          <span class="kicker">Implemented Capabilities</span>
+          <h1>Built Strictly for Real Live Broadcasts.</h1>
+          <p>
+            Every module listed on this page reflects capabilities currently available inside
+            Oh My Stream. Planned expansions are clearly marked Coming Soon.
+          </p>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container bento-grid">
+          <article class="surface-card">
+            <div>
+              <span class="editorial-index">01 · Alerts</span>
+              <h2>Customizable Stream Alerts</h2>
+              <p>
+                Configure dedicated alerts for Follow, Comment, Gift, Like, Share, and
+                Subscribe events with custom title templates, typography, colors,
+                background opacity, entrance/exit animations, duration, and sound chimes.
+              </p>
+            </div>
+          </article>
+
+          <article class="surface-card">
+            <div>
+              <span class="editorial-index">02 · Instances</span>
+              <h2>Overlay Management</h2>
+              <p>
+                Create, duplicate, enable, disable, and manage multiple overlay instances
+                with isolated URLs under <code>/overlay/&lt;type&gt;/&lt;id&gt;</code>,
+                or combine feeds on <code>/overlay</code>, <code>/overlay/alert</code>,
+                and <code>/overlay/chat</code>.
+              </p>
+            </div>
+          </article>
+
+          <article class="surface-card">
+            <div>
+              <span class="editorial-index">03 · Events</span>
+              <h2>Real-time Event Display</h2>
+              <p>
+                Connects publicly to TikTok LIVE rooms via creator username using
+                <code>tiklive</code>, normalizes events into the OMS Event Bus, and routes
+                them over WebSockets to active Browser Sources—with Comment overlays capped
+                at 5 or 10 recent entries.
+              </p>
+            </div>
+          </article>
+
+          <article class="surface-card">
+            <div>
+              <span class="editorial-index">04 · Text &amp; Motion</span>
+              <h2>Custom Text &amp; Visual Editing</h2>
+              <p>
+                Includes dedicated editors for <strong>Running Text</strong> tickers and
+                <strong>Vertical Text Carousel</strong> overlays, supporting per-item
+                unique IDs, font sizes, colors, opacity, and XY position offsets.
+              </p>
+            </div>
+          </article>
+
+          <article class="surface-card">
+            <div>
+              <span class="editorial-index">05 · Presets</span>
+              <h2>Style Management</h2>
+              <p>
+                Browse built-in presets per event type inside the Overlay Library and
+                switch styles in one click while keeping your alert text and timing intact.
+              </p>
+            </div>
+          </article>
+
+          <article class="surface-card">
+            <div>
+              <span class="editorial-index">06 · Portability</span>
+              <h2>Import &amp; Export .omsstyle</h2>
+              <p>
+                Package overlay themes into self-contained <code>omsstyle/1.0</code> JSON
+                files with optional safe image/audio assets. Imported packages are
+                validated locally and stored outside your install folder.
+              </p>
+            </div>
+          </article>
+
+          <article class="surface-card">
+            <div>
+              <span class="editorial-index">07 · Verification</span>
+              <h2>Live Preview &amp; Test Triggers</h2>
+              <p>
+                Preview active scenes on <code>/preview</code> and trigger sample alerts or
+                Test Gift events from the dashboard to verify timing, audio, and OBS
+                positioning before going live.
+              </p>
+            </div>
+          </article>
+
+          <article class="surface-card">
+            <div>
+              <span class="editorial-index">08 · Architecture</span>
+              <h2>Local Application &amp; Auto-Save</h2>
+              <p>
+                Runs locally on <code>http://oms.local:3000/</code> via
+                <code>Start OMS.bat</code>. All edits auto-save externally to
+                <code>%APPDATA%\OhMyStream</code> with crash draft recovery and JSON
+                backups.
+              </p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Planned Roadmap (Clearly marked Coming Soon) -->
+      <section class="section section-surface">
+        <div class="container">
+          <div class="section-header">
+            <span class="kicker">Roadmap</span>
+            <h2>Upcoming Additions (Coming Soon)</h2>
+            <p class="section-lead">
+              Features below are planned for future updates and are not yet part of the
+              current Windows release.
+            </p>
+          </div>
+
+          <div class="grid-2">
+            <article class="surface-card">
+              <div>
+                <div class="meta-line">
+                  <span>Coming Soon</span>
+                  <span class="meta-sep" aria-hidden="true">·</span>
+                  <span>Multi-Platform</span>
+                </div>
+                <h3 style="margin-top:0.5rem;">Additional Platform Connectors</h3>
+                <p>
+                  Direct event adapters for Twitch, YouTube Live, and Kick alongside the
+                  existing TikTok LIVE connector.
+                </p>
+              </div>
+            </article>
+
+            <article class="surface-card">
+              <div>
+                <div class="meta-line">
+                  <span>Coming Soon</span>
+                  <span class="meta-sep" aria-hidden="true">·</span>
+                  <span>Community</span>
+                </div>
+                <h3 style="margin-top:0.5rem;">Expanded Community .omsstyle Pack Library</h3>
+                <p>
+                  Curated downloadable <code>.omsstyle</code> packs contributed for ready-to-import
+                  overlay setups.
+                </p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-grid">
+          <div>
+            <a href="/" class="brand-link">
+              <img src="/assets/favicon.svg" alt="" width="26" height="26" class="brand-mark" aria-hidden="true" />
+              <span>Oh My Stream</span>
+            </a>
+            <p style="margin-top:0.75rem;max-width:34ch;">
+              Your Stream, Your Style. Local streaming overlay and real-time alert studio.
+            </p>
+          </div>
+          <div class="footer-col">
+            <h4>Product</h4>
+            <ul>
+              <li><a href="/features">Features</a></li>
+              <li><a href="/styles">Styles Gallery</a></li>
+              <li><a href="/download">Download</a></li>
+              <li><a href="/changelog">Changelog</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h4>Resources</h4>
+            <ul>
+              <li><a href="/docs">Documentation</a></li>
+              <li><a href="/about">About OMS</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h4>Community</h4>
+            <ul>
+              <li><a href="https://github.com/ohmystream/oh-my-stream" data-config-href="githubRepoUrl" rel="noopener noreferrer">GitHub</a></li>
+              <li><a href="https://github.com/ohmystream/oh-my-stream/releases" data-config-href="githubReleasesUrl" rel="noopener noreferrer">Releases</a></li>
+            </ul>
+          </div>
+        </div>
+        <div class="footer-bottom">
+          <span>Oh My Stream (OMS)</span>
+          <span class="tabular-nums">Latest Release: <span data-config-text="latestVersion">v0.2.0</span></span>
+        </div>
+      </div>
+    </footer>
+
+    <script type="module" src="/js/layout.js"></script>
+  </body>
+</html>

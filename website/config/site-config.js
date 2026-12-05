@@ -1,0 +1,226 @@
+/**
+ * Oh My Stream (OMS) — Central Website Configuration
+ *
+ * Update links, release metadata, gallery demos, and changelog entries here
+ * without editing page HTML markup.
+ */
+
+export const OMS_SITE_CONFIG = {
+  productName: "Oh My Stream",
+  shortName: "OMS",
+  tagline: "Your Stream, Your Style.",
+  siteUrl: "https://ohmystream.vercel.app",
+
+  // Replace placeholder GitHub URLs with your live repository and release links
+  githubRepoUrl: "https://github.com/ohmystream/oh-my-stream",
+  githubReleasesUrl: "https://github.com/ohmystream/oh-my-stream/releases",
+  githubIssuesUrl: "https://github.com/ohmystream/oh-my-stream/issues",
+  latestVersion: "v0.2.0",
+  releaseDate: "2026-12-04",
+  downloadUrl: "https://github.com/ohmystream/oh-my-stream/releases/latest",
+  packageFormat: "Windows Portable ZIP (OMS-win64)",
+  packageSizeNote: "See latest GitHub Release asset size",
+  targetPlatform: "Windows 10 / Windows 11 (64-bit)",
+  docsUrl: "/docs",
+
+  // Replace placeholder community links when ready
+  socialLinks: {
+    github: "https://github.com/ohmystream/oh-my-stream",
+    discord: "https://discord.gg/ohmystream",
+    youtube: "https://youtube.com/@ohmystream",
+    x: "https://x.com/ohmystream",
+  },
+
+  demoStyles: [
+    {
+      id: "gift-celebration",
+      name: "Celebration",
+      category: "gift",
+      categoryLabel: "Gift Alert",
+      variant: "celebration",
+      description:
+        "Festive gold-and-amber spotlight card tailored for live creator gift drops.",
+      accentColor: "#FBBF24",
+      bgColor: "#1A140B",
+      textColor: "#FEF3C7",
+      sampleUser: "@aria_stream",
+      sampleMessage: "Sent 5x Galaxy Rose!",
+      animationLabel: "Pop in · Zoom out · 6s",
+      isDemo: false,
+      downloadUrl: "/downloads/gift-celebration.omsstyle",
+      downloadFilename: "gift-celebration.omsstyle",
+    },
+    {
+      id: "follow-neon",
+      name: "Neon Follow",
+      category: "follow",
+      categoryLabel: "Follow Alert",
+      variant: "neon",
+      description:
+        "Electric violet rim frame calibrated for dark broadcast overlays and crisp typography.",
+      accentColor: "#7C5CFF",
+      bgColor: "#101223",
+      textColor: "#F3F4F6",
+      sampleUser: "@kai_plays",
+      sampleMessage: "Just followed the channel",
+      animationLabel: "Slide Up · Fade · 5s",
+      isDemo: true,
+      downloadUrl: null,
+      downloadFilename: null,
+    },
+    {
+      id: "comment-chat-bubble",
+      name: "Chat Bubble",
+      category: "comment",
+      categoryLabel: "Comment Overlay",
+      variant: "bubble",
+      description:
+        "Readable chat card displaying the 5 or 10 most recent live viewer comments with optional timestamps.",
+      accentColor: "#38BDF8",
+      bgColor: "#0F172A",
+      textColor: "#E0F2FE",
+      sampleUser: "@mika_live",
+      sampleMessage: "Audio levels sound super clean tonight!",
+      animationLabel: "Rolling Feed · 5–10 items",
+      isDemo: true,
+      downloadUrl: null,
+      downloadFilename: null,
+    },
+    {
+      id: "like-pulse",
+      name: "Heart Burst",
+      category: "like",
+      categoryLabel: "Like Alert",
+      variant: "hearts",
+      description:
+        "Compact milestone card highlighting viewer tap streaks and heart bursts.",
+      accentColor: "#FB7185",
+      bgColor: "#1F1118",
+      textColor: "#FFE4E6",
+      sampleUser: "@nina_irl",
+      sampleMessage: "Sent 250 likes",
+      animationLabel: "Bounce · Fade · 4s",
+      isDemo: true,
+      downloadUrl: null,
+      downloadFilename: null,
+    },
+    {
+      id: "share-social",
+      name: "Social Signal",
+      category: "share",
+      categoryLabel: "Share Alert",
+      variant: "social",
+      description:
+        "Crisp indigo highlight banner that spotlights viewers sharing the live stream.",
+      accentColor: "#818CF8",
+      bgColor: "#131524",
+      textColor: "#E0E7FF",
+      sampleUser: "@rafi_host",
+      sampleMessage: "Shared the broadcast",
+      animationLabel: "Slide Right · Fade · 4s",
+      isDemo: true,
+      downloadUrl: null,
+      downloadFilename: null,
+    },
+    {
+      id: "subscribe-royal",
+      name: "Royal Crest",
+      category: "subscribe",
+      categoryLabel: "Subscribe Alert",
+      variant: "royal",
+      description:
+        "High-contrast violet and gold membership alert for channel subscribers.",
+      accentColor: "#C084FC",
+      bgColor: "#161024",
+      textColor: "#F5F3FF",
+      sampleUser: "@devon_studio",
+      sampleMessage: "Subscribed to the channel",
+      animationLabel: "Zoom · Fade · 6s",
+      isDemo: true,
+      downloadUrl: null,
+      downloadFilename: null,
+    },
+    {
+      id: "follow-gaming",
+      name: "Esports HUD",
+      category: "follow",
+      categoryLabel: "Follow Alert",
+      variant: "gaming",
+      description:
+        "Sharp angled electric-blue frame built for competitive gaming layouts.",
+      accentColor: "#38BDF8",
+      bgColor: "#0B1320",
+      textColor: "#F0F9FF",
+      sampleUser: "@zenith_gg",
+      sampleMessage: "Joined the squad",
+      animationLabel: "Slide Left · Slide Right · 5s",
+      isDemo: true,
+      downloadUrl: null,
+      downloadFilename: null,
+    },
+    {
+      id: "gift-neon",
+      name: "Neon Spotlight",
+      category: "gift",
+      categoryLabel: "Gift Alert",
+      variant: "neon",
+      description:
+        "Vibrant indigo and violet gift highlight designed for evening creator streams.",
+      accentColor: "#A855F7",
+      bgColor: "#140F24",
+      textColor: "#FAF5FF",
+      sampleUser: "@sora_creator",
+      sampleMessage: "Sent 1x Neon Crown",
+      animationLabel: "Pop · Fade · 5s",
+      isDemo: true,
+      downloadUrl: null,
+      downloadFilename: null,
+    },
+  ],
+
+  changelog: [
+    {
+      version: "v0.2.0",
+      date: "2026-12-04",
+      title: "Persistent Workspace, Auto-Save & Browser Source Hydration",
+      summary:
+        "Introduces automatic external disk persistence, crash draft recovery, rotating workspace backups, and per-item structured text editing.",
+      features: [
+        "External JSON workspace storage stored outside the app folder (%APPDATA%\\OhMyStream on Windows) across separated domain files.",
+        "Debounced auto-save across alert editors, overlay instances, style selections, text items, and dashboard settings with live Topbar save status.",
+        "Crash draft recovery banner and rotating automatic/manual backups with JSON export and restore in Settings.",
+        "Structured ID-based text elements for Running Text and Vertical Text Carousel with per-item typography, color, opacity, and offset controls.",
+        "Direct HTTP + WebSocket configuration hydration for standalone OBS and TikTok LIVE Studio Browser Sources after restarts.",
+      ],
+      improvements: [
+        "Restores active overlay instance, open editor tabs, customizer state, play/pause state, and last entered TikTok creator username across sessions.",
+        "Migrates custom and imported .omsstyle packages safely to the external user data directory.",
+      ],
+      fixes: [
+        "Prevented editing or adding one ticker/carousel text item from altering sibling items.",
+        "Added atomic writes with .bak fallback recovery to protect saved overlay files from incomplete writes.",
+      ],
+    },
+    {
+      version: "v0.1.0",
+      date: "2026-11-18",
+      title: "Local Web App Architecture, TikTok LIVE Engine & .omsstyle Studio",
+      summary:
+        "Initial Windows local web app release designed for TikTok LIVE Studio and OBS Studio Browser Sources.",
+      features: [
+        "Single-click Windows launcher (Start OMS.bat) with automatic health checks, port fallback, and default browser opening to http://oms.local:3000/.",
+        "Live TikTok creator connection using anonymous public connection (tiklive), real-time event normalizer, and Test Gift simulator.",
+        "Individual transparent Browser Source URLs for Follow, Comment (5–10 recent rolling feed), Gift, Like, Share, Subscribe, Running Text, and Vertical Text Carousel.",
+        "Instant WebSocket configuration sync (/ws) pushing font, color, position, background, and animation changes directly to active overlays.",
+        "Local .omsstyle package manager with schema validation, media asset limits, import, custom save, and export.",
+      ],
+      improvements: [
+        "Event-driven transparent initial overlay state without automatic dummy alerts on Browser Source startup.",
+        "Local hostname setup utility (npm run setup:host) mapping oms.local to 127.0.0.1 for TikTok LIVE Studio compatibility.",
+      ],
+      fixes: [
+        "Handled ttwid bootstrap and reconnect stabilization for public TikTok LIVE rooms.",
+      ],
+    },
+  ],
+};

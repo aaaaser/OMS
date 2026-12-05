@@ -3,243 +3,530 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Oh My Stream — Local Streaming Overlay Studio</title>
+    <title>Oh My Stream (OMS) — Your Stream, Your Style.</title>
     <meta
       name="description"
-      content="Oh My Stream (OMS) is a lightweight local web app for TikTok LIVE and OBS streamers. One click with Start OMS.bat launches your real-time alert and overlay studio on localhost."
+      content="Oh My Stream (OMS) is a local Windows streaming overlay and real-time alert studio built for TikTok LIVE Studio and OBS Studio creators."
     />
-    <link rel="stylesheet" href="./styles.css" />
+    <meta name="theme-color" content="#07080D" />
+    <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+    <link rel="canonical" href="https://ohmystream.vercel.app/" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Oh My Stream" />
+    <meta property="og:title" content="Oh My Stream (OMS) — Your Stream, Your Style." />
+    <meta
+      property="og:description"
+      content="Build real-time stream alerts, custom tickers, and portable .omsstyle themes locally on Windows for TikTok LIVE Studio and OBS."
+    />
+    <meta property="og:image" content="https://ohmystream.vercel.app/assets/images/studio-backdrop.jpg" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Oh My Stream (OMS) — Your Stream, Your Style." />
+    <meta
+      name="twitter:description"
+      content="Local Windows streaming overlay and real-time alert engine for TikTok LIVE Studio and OBS creators."
+    />
+    <meta name="twitter:image" content="https://ohmystream.vercel.app/assets/images/studio-backdrop.jpg" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/css/main.css" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Oh My Stream",
+        "alternateName": "OMS",
+        "operatingSystem": "Windows 10, Windows 11",
+        "applicationCategory": "MultimediaApplication",
+        "description": "Local Windows streaming overlay and real-time alert studio for TikTok LIVE Studio and OBS Studio.",
+        "softwareVersion": "v0.2.0",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
   </head>
   <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+
     <header class="site-header">
       <div class="container header-inner">
-        <a href="./" class="brand">
-          <span class="brand-badge">OMS</span>
+        <a href="/" class="brand-link">
+          <img src="/assets/favicon.svg" alt="" width="30" height="30" class="brand-mark" aria-hidden="true" />
           <span>Oh My Stream</span>
         </a>
-        <nav class="nav-links" aria-label="Primary Navigation">
-          <a href="#features">Features</a>
-          <a href="#architecture">Architecture</a>
-          <a href="#quickstart">Quick Start</a>
-          <a href="#omsstyle">.omsstyle</a>
-          <a href="#changelog">Changelog</a>
+
+        <nav class="nav-links" aria-label="Primary navigation">
+          <a href="/features">Features</a>
+          <a href="/styles">Styles</a>
+          <a href="/docs">Docs</a>
+          <a href="/changelog">Changelog</a>
+          <a href="/about">About</a>
         </nav>
-        <a href="#download" class="btn btn-primary btn-sm">Download v0.1.0</a>
+
+        <div class="header-actions">
+          <a href="/download" class="btn btn-primary btn-sm">Download</a>
+          <button
+            id="mobile-menu-toggle"
+            type="button"
+            class="mobile-menu-btn"
+            aria-expanded="false"
+            aria-controls="mobile-nav-drawer"
+            aria-label="Open navigation menu"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <line x1="4" y1="7" x2="20" y2="7"></line>
+              <line x1="4" y1="12" x2="20" y2="12"></line>
+              <line x1="4" y1="17" x2="20" y2="17"></line>
+            </svg>
+          </button>
+        </div>
       </div>
+
+      <nav id="mobile-nav-drawer" class="mobile-drawer" aria-label="Mobile navigation" hidden>
+        <div class="mobile-drawer-links">
+          <a href="/">Home</a>
+          <a href="/features">Features</a>
+          <a href="/styles">Styles</a>
+          <a href="/download">Download</a>
+          <a href="/docs">Documentation</a>
+          <a href="/changelog">Changelog</a>
+          <a href="/about">About</a>
+        </div>
+      </nav>
     </header>
 
-    <main>
+    <main id="main-content">
+      <!-- Hero Section -->
       <section class="hero">
         <div class="container hero-grid">
           <div class="hero-copy">
-            <span class="eyebrow">Local Web App for Windows 10 &amp; 11</span>
-            <h1>Broadcast Alerts That Run Locally on Your Own PC.</h1>
-            <p class="lead">
-              Oh My Stream delivers real-time TikTok LIVE alerts, customizable
-              overlays, and individual OBS Browser Source URLs—started in seconds
-              with a single double-click on <code>Start OMS.bat</code>.
+            <span class="hero-tagline">Oh My Stream · Local Broadcast Studio</span>
+            <h1>Your Stream, Your Style.</h1>
+            <p class="hero-description">
+              Oh My Stream (OMS) runs directly on your Windows PC to power real-time
+              TikTok LIVE alerts, customizable overlays, running tickers, and
+              isolated Browser Source URLs for TikTok LIVE Studio and OBS Studio.
             </p>
-            <div class="hero-actions" id="download">
-              <a
-                href="https://github.com/ohmystream/oh-my-stream/releases"
-                class="btn btn-primary"
-                rel="noopener noreferrer"
-              >
-                Download for Windows
-              </a>
-              <a href="#quickstart" class="btn btn-secondary">
-                Quick Start Guide
-              </a>
+            <div class="hero-actions">
+              <a href="/download" class="btn btn-primary">Download for Windows</a>
+              <a href="/features" class="btn btn-secondary">Explore Features</a>
             </div>
-            <p class="hero-note">
-              Zero cloud lock-in · Runs on <code>http://oms.local:3000/</code> ·
-              Transparent OBS &amp; TikTok LIVE Studio sources
-            </p>
+            <div class="meta-line hero-meta">
+              <span>Windows 10 &amp; 11 x64</span>
+              <span class="meta-sep" aria-hidden="true">·</span>
+              <span class="tabular-nums" data-config-text="latestVersion">v0.2.0</span>
+              <span class="meta-sep" aria-hidden="true">·</span>
+              <span>Runs on <code>http://oms.local:3000/</code></span>
+            </div>
           </div>
 
-          <div class="hero-card" aria-label="OMS Local Flow Preview">
-            <div class="terminal-bar">
-              <span class="dot dot-red"></span>
-              <span class="dot dot-amber"></span>
-              <span class="dot dot-green"></span>
-              <span class="terminal-title">Start OMS.bat</span>
+          <!-- Interactive Overlay & Alert Simulator -->
+          <div class="stage-shell" aria-label="Interactive Oh My Stream overlay preview">
+            <div class="stage-toolbar">
+              <span class="stage-title">OMS Live Overlay Simulator · Interactive Preview</span>
+              <span class="meta-line">ws://oms.local:3000/ws</span>
             </div>
-            <pre class="terminal-body"><code>[Starting Oh My Stream...]
-[Starting Local Server on port 3000...]
-[Checking oms.local:3000...]
-[OMS Ready]
 
-Dashboard:
-http://oms.local:3000/
-
-Overlay Sources:
-  http://oms.local:3000/overlay
-  http://oms.local:3000/overlay/gift/ghi789
-  http://oms.local:3000/overlay/comment/def456</code></pre>
-          </div>
-        </div>
-      </section>
-
-      <section id="features" class="section">
-        <div class="container">
-          <div class="section-head">
-            <h2>Built for Live Creators</h2>
-            <p>
-              Everything needed for responsive alerts and broadcast overlays
-              without heavy desktop shells or cloud subscriptions.
-            </p>
-          </div>
-          <div class="card-grid">
-            <article class="card">
-              <h3>Instant Local Startup</h3>
-              <p>
-                Double-click <code>Start OMS.bat</code> to boot the local server,
-                verify health readiness, and open the studio dashboard in your
-                default browser.
-              </p>
-            </article>
-            <article class="card">
-              <h3>Individual Overlay URLs</h3>
-              <p>
-                Every Follow, Comment, Gift, Like, Share, Subscribe, Running Text,
-                and Vertical Carousel gets its own clean transparent URL for OBS
-                and TikTok LIVE Studio.
-              </p>
-            </article>
-            <article class="card">
-              <h3>Realtime WebSocket Sync</h3>
-              <p>
-                Adjust typography, colors, animations, or text in the dashboard
-                and watch active Browser Sources update immediately without manual
-                reloads.
-              </p>
-            </article>
-            <article class="card">
-              <h3>TikTok LIVE Event Engine</h3>
-              <p>
-                Anonymous public connection streams gifts, follows, likes, shares,
-                comments, and subscriptions straight into your local event bus.
-              </p>
-            </article>
-            <article class="card">
-              <h3>Automatic Port Fallback</h3>
-              <p>
-                If port <code>8765</code> is busy on your machine, OMS probes nearby
-                ports automatically and launches your browser to the active port.
-              </p>
-            </article>
-            <article class="card">
-              <h3>Portable .omsstyle Themes</h3>
-              <p>
-                Save custom alert configurations or import community
-                <code>.omsstyle</code> files locally with strict data-only
-                validation.
-              </p>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section id="architecture" class="section section-alt">
-        <div class="container">
-          <div class="section-head">
-            <h2>Simple Local Architecture</h2>
-            <p>
-              Self-contained folder layout designed to run cleanly from Desktop,
-              Downloads, or any drive on Windows.
-            </p>
-          </div>
-          <div class="flow-steps">
-            <div class="flow-step">
-              <span class="step-num">01</span>
-              <h3>Start OMS.bat</h3>
-              <p>Locates Node.js or bundled runtime using relative paths.</p>
+            <div class="stage-controls" role="group" aria-label="Preview overlay event type">
+              <button type="button" class="seg-btn is-active" data-preview-event="gift" aria-pressed="true">Gift Alert</button>
+              <button type="button" class="seg-btn" data-preview-event="follow" aria-pressed="false">Follow Alert</button>
+              <button type="button" class="seg-btn" data-preview-event="comment" aria-pressed="false">Comment Feed</button>
+              <button type="button" class="seg-btn" data-preview-event="subscribe" aria-pressed="false">Subscribe Alert</button>
             </div>
-            <div class="flow-step">
-              <span class="step-num">02</span>
-              <h3>Local Server</h3>
-              <p>Binds <code>127.0.0.1</code> and serves dashboard, APIs, and WebSockets.</p>
+
+            <div class="stage-viewport">
+              <img
+                src="/assets/images/signal-mesh.jpg"
+                alt="Dark geometric broadcast glass backdrop"
+                width="1280"
+                height="720"
+                decoding="async"
+                referrerpolicy="no-referrer"
+                class="stage-bg-media"
+              />
+
+              <div id="hero-stage-alert" class="stage-layer-alert" style="border-color: rgba(251, 191, 36, 0.65);">
+                <div id="hero-alert-kicker" class="stage-alert-kicker" style="color: #FBBF24;">Gift Event</div>
+                <div id="hero-alert-title" class="stage-alert-title">@aria_stream sent 5x Galaxy Rose!</div>
+                <div id="hero-alert-body" class="stage-alert-body">Celebration style · 500 coins · Audio chime enabled</div>
+              </div>
+
+              <div class="stage-ticker-wrap" aria-label="Running Text Ticker Demo">
+                <div class="stage-ticker-track">
+                  <span>Welcome to the stream — drop a follow to join!</span>
+                  <span aria-hidden="true">★</span>
+                  <span>Custom alerts synced in real time with OMS</span>
+                  <span aria-hidden="true">★</span>
+                  <span>Welcome to the stream — drop a follow to join!</span>
+                  <span aria-hidden="true">★</span>
+                  <span>Custom alerts synced in real time with OMS</span>
+                </div>
+              </div>
             </div>
-            <div class="flow-step">
-              <span class="step-num">03</span>
-              <h3>Default Browser</h3>
-              <p>Opens <code>http://oms.local:3000/</code> once local health passes.</p>
-            </div>
-            <div class="flow-step">
-              <span class="step-num">04</span>
-              <h3>OBS / LIVE Studio</h3>
-              <p>Receives live events and config sync via local WebSocket channels.</p>
+
+            <div class="stage-footer-bar">
+              <span>Browser Source URL:</span>
+              <span id="hero-stage-url" class="tabular-nums">http://oms.local:3000/overlay/gift/gift-8f31a2</span>
             </div>
           </div>
         </div>
       </section>
 
-      <section id="quickstart" class="section">
-        <div class="container two-col">
-          <div>
-            <h2>Quick Start on Windows</h2>
-            <ol class="ordered-list">
-              <li>Download and extract the OMS Windows folder anywhere on your PC.</li>
-              <li>Double-click <code>Start OMS.bat</code>.</li>
-              <li>Wait for <code>[Server Ready]</code>—your browser opens automatically.</li>
-              <li>
-                Copy any individual overlay URL from <strong>Overlay Instances</strong>
-                and paste it into OBS or TikTok LIVE Studio as a Browser Source.
-              </li>
-              <li>
-                To stop OMS cleanly, press <code>Ctrl+C</code> or close the launcher
-                terminal window.
-              </li>
-            </ol>
-          </div>
-
-          <div id="omsstyle" class="panel">
-            <h3>Portable .omsstyle Format</h3>
-            <p>
-              Share alert designs as single self-contained JSON packages stored in
-              <code>styles/custom/</code> and <code>styles/imported/</code>.
+      <!-- What is OMS? -->
+      <section class="section">
+        <div class="container grid-2">
+          <div style="display:flex;flex-direction:column;justify-content:center;">
+            <span class="kicker">What is Oh My Stream?</span>
+            <h2>A Local Web Studio Built for Live Creators.</h2>
+            <p class="section-lead">
+              Oh My Stream is a standalone local web application for Windows. Instead of
+              relying on remote cloud widgets or paying for external signing routes,
+              you launch OMS from a single <code>Start OMS.bat</code> file and control
+              everything from your browser.
             </p>
-            <ul class="bullet-list">
-              <li>Pure styling data + optional safe PNG/WEBP/JPEG/GIF/MP3/WAV assets</li>
-              <li>Scripts and executable payloads are rejected on import</li>
-              <li>One-click export &amp; apply inside the <strong>Styles</strong> page</li>
+            <ul class="feature-list">
+              <li>Connects directly to public TikTok LIVE broadcasts via creator username.</li>
+              <li>Generates individual transparent Browser Source URLs per alert or ticker.</li>
+              <li>Pushes font, color, animation, and text updates over local WebSockets immediately.</li>
+              <li>Auto-saves all workspace edits externally outside your installation folder.</li>
             </ul>
           </div>
+
+          <div class="media-frame">
+            <img
+              src="/assets/images/studio-backdrop.jpg"
+              alt="Dark creator streaming desk setup with broadcast microphone and ambient violet lighting"
+              width="1280"
+              height="720"
+              loading="lazy"
+              decoding="async"
+              referrerpolicy="no-referrer"
+            />
+            <div class="media-caption">
+              Designed for TikTok LIVE Studio and OBS Studio workflows on Windows 10 and 11.
+            </div>
+          </div>
         </div>
       </section>
 
-      <section id="changelog" class="section section-alt">
+      <!-- Why Choose OMS? -->
+      <section class="section section-surface">
         <div class="container">
-          <div class="section-head">
-            <h2>Release Notes</h2>
+          <div class="section-header">
+            <span class="kicker">Why Choose OMS?</span>
+            <h2>Creator Control Without Cloud Lock-In.</h2>
+            <p class="section-lead">
+              Every part of your broadcast layout runs on your own machine—keeping overlay
+              latency low and your customization files portable.
+            </p>
           </div>
-          <article class="changelog-card">
-            <div class="changelog-meta">
-              <span class="version">v0.1.0</span>
-              <span class="date">Local Web App Release</span>
+
+          <div class="grid-4">
+            <article class="surface-card">
+              <div>
+                <span class="editorial-index">01</span>
+                <h3>Runs Locally on Windows</h3>
+                <p>
+                  Double-click <code>Start OMS.bat</code> to start the local Node server,
+                  verify health checks, and open <code>http://oms.local:3000/</code>.
+                </p>
+              </div>
+            </article>
+            <article class="surface-card">
+              <div>
+                <span class="editorial-index">02</span>
+                <h3>Realtime Config Sync</h3>
+                <p>
+                  Changes to typography, colors, text items, or entrance animations apply
+                  live inside OBS and TikTok LIVE Studio without manual reloads.
+                </p>
+              </div>
+            </article>
+            <article class="surface-card">
+              <div>
+                <span class="editorial-index">03</span>
+                <h3>Zero Idle Dummy Noise</h3>
+                <p>
+                  Browser Sources initialize completely transparent and idle until a real
+                  viewer event or manual studio test arrives.
+                </p>
+              </div>
+            </article>
+            <article class="surface-card">
+              <div>
+                <span class="editorial-index">04</span>
+                <h3>Persistent Auto-Save</h3>
+                <p>
+                  Workspaces save continuously outside the app folder with crash draft
+                  recovery, atomic backups, and JSON export.
+                </p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Featured Features -->
+      <section class="section">
+        <div class="container">
+          <div class="section-header">
+            <span class="kicker">Core Capabilities</span>
+            <h2>Built Around Real Broadcast Modules.</h2>
+            <p class="section-lead">
+              Every feature documented here corresponds directly to tools already running
+              inside the Oh My Stream local application.
+            </p>
+          </div>
+
+          <div class="bento-grid">
+            <article class="surface-card bento-span-2">
+              <div>
+                <h3>Individual Overlay URLs &amp; Alert Engine</h3>
+                <p>
+                  Manage dedicated alert channels for <strong>Follow</strong>,
+                  <strong>Comment</strong> (capped cleanly to 5 or 10 recent messages),
+                  <strong>Gift</strong>, <strong>Like</strong>, <strong>Share</strong>,
+                  and <strong>Subscribe</strong>—plus combined routes at
+                  <code>/overlay</code>, <code>/overlay/alert</code>, and
+                  <code>/overlay/chat</code>.
+                </p>
+              </div>
+              <div class="meta-line" style="margin-top:1.25rem;">
+                <span>6 Event Types</span>
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <span>Unified &amp; Per-Instance URLs</span>
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <span>OBS &amp; TikTok LIVE Studio Ready</span>
+              </div>
+            </article>
+
+            <article class="surface-card">
+              <div>
+                <h3>TikTok LIVE Connector</h3>
+                <p>
+                  Enter any public TikTok creator username to stream live gifts and viewer
+                  events via <code>tiklive</code>, plus trigger a built-in Test Gift
+                  without going live.
+                </p>
+              </div>
+            </article>
+
+            <article class="surface-card">
+              <div>
+                <h3>Running Text &amp; Vertical Carousel</h3>
+                <p>
+                  Edit each ticker or 3D vertical carousel item independently with unique
+                  IDs, font styling, colors, opacity, and XY position offsets.
+                </p>
+              </div>
+            </article>
+
+            <article class="surface-card">
+              <div>
+                <h3>Portable .omsstyle Packages</h3>
+                <p>
+                  Save custom presets or import external <code>.omsstyle</code> files
+                  validated locally for safe JSON styling and media assets.
+                </p>
+              </div>
+            </article>
+
+            <article class="surface-card">
+              <div>
+                <h3>Live Preview &amp; Customizer</h3>
+                <p>
+                  Test alerts, adjust entrance and exit transitions, configure sound
+                  chimes, and preview scene changes side by side.
+                </p>
+              </div>
+            </article>
+          </div>
+
+          <div style="margin-top:2rem;">
+            <a href="/features" class="btn btn-secondary">Read Full Feature Breakdown</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- Preview of Overlays & Custom Styles -->
+      <section class="section section-surface">
+        <div class="container grid-2">
+          <div class="surface-card" style="justify-content:space-between;">
+            <div>
+              <span class="kicker">Custom Styles</span>
+              <h2>Shareable .omsstyle Themes.</h2>
+              <p>
+                Oh My Stream includes built-in visual styles across Follow, Comment,
+                Gift, Like, Share, and Subscribe alerts—and lets you export or import
+                portable <code>.omsstyle</code> packages directly from the Styles page.
+              </p>
+              <ul class="feature-list">
+                <li>Built-in presets including Neon, Celebration, Chat Bubble, Gaming, and Minimal.</li>
+                <li>Strict package validation blocks scripts and unsafe file types on import.</li>
+                <li>Custom and imported styles persist outside the app directory across updates.</li>
+              </ul>
             </div>
-            <ul class="bullet-list">
-              <li>Added <code>Start OMS.bat</code> single-click Windows launcher with health check polling and automatic browser launch.</li>
-              <li>Added configurable <code>config/oms.config.json</code>, automatic port fallback, and rotating logs in <code>logs/oms.log</code>.</li>
-              <li>Added <code>/styles</code> studio page and local <code>.omsstyle</code> import, custom save, and export manager.</li>
-              <li>Preserved real-time TikTok LIVE alerts, Individual Overlay URLs, Running Text, and Vertical Text Carousel.</li>
-            </ul>
-          </article>
+            <div style="margin-top:1.75rem;">
+              <a href="/styles" class="btn btn-primary">Explore Styles Gallery</a>
+            </div>
+          </div>
+
+          <div class="media-frame">
+            <img
+              src="/assets/images/signal-mesh.jpg"
+              alt="Abstract dark glass layers and violet-blue light waves representing OMS overlay architecture"
+              width="1280"
+              height="720"
+              loading="lazy"
+              decoding="async"
+              referrerpolicy="no-referrer"
+            />
+            <div class="media-caption">
+              Layered transparent Browser Sources synchronized via WebSocket channels.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- How It Works -->
+      <section class="section">
+        <div class="container">
+          <div class="section-header">
+            <span class="kicker">Workflow</span>
+            <h2>From Download to Live Broadcast in Four Steps.</h2>
+          </div>
+
+          <div class="grid-4">
+            <article class="surface-card">
+              <div>
+                <span class="editorial-index">01. Launch</span>
+                <h3>Run Start OMS.bat</h3>
+                <p>
+                  Extract the Windows package and double-click <code>Start OMS.bat</code>
+                  to start the local server and open your dashboard.
+                </p>
+              </div>
+            </article>
+
+            <article class="surface-card">
+              <div>
+                <span class="editorial-index">02. Connect</span>
+                <h3>Set Creator Username</h3>
+                <p>
+                  Connect to a live TikTok broadcast from the dashboard or test your setup
+                  immediately using Test Gift.
+                </p>
+              </div>
+            </article>
+
+            <article class="surface-card">
+              <div>
+                <span class="editorial-index">03. Customize</span>
+                <h3>Style Every Overlay</h3>
+                <p>
+                  Tailor alert text, fonts, colors, positions, sounds, and ticker items—your
+                  work saves automatically as you edit.
+                </p>
+              </div>
+            </article>
+
+            <article class="surface-card">
+              <div>
+                <span class="editorial-index">04. Broadcast</span>
+                <h3>Paste Into OBS / TikTok</h3>
+                <p>
+                  Copy any Individual Overlay URL on <code>oms.local:3000</code> into a
+                  Browser Source in TikTok LIVE Studio or OBS.
+                </p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Download CTA -->
+      <section class="section section-tight">
+        <div class="container">
+          <div class="cta-band">
+            <div>
+              <h2>Ready to Style Your Live Stream Locally?</h2>
+              <p class="section-lead" style="margin-top:0.55rem;">
+                Download the latest Windows package from GitHub Releases or read the setup
+                documentation for TikTok LIVE Studio and OBS Studio.
+              </p>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:0.75rem;flex-shrink:0;">
+              <a href="/download" class="btn btn-primary">Download for Windows</a>
+              <a href="/docs" class="btn btn-secondary">Read Documentation</a>
+            </div>
+          </div>
         </div>
       </section>
     </main>
 
     <footer class="site-footer">
-      <div class="container footer-inner">
-        <p>Oh My Stream (OMS) — Local Web App for Live Streamers</p>
-        <div class="footer-links">
-          <a href="https://github.com/ohmystream/oh-my-stream" rel="noopener noreferrer">
-            GitHub Repository
-          </a>
-          <a href="#quickstart">Quick Start</a>
-          <a href="#changelog">Changelog</a>
+      <div class="container">
+        <div class="footer-grid">
+          <div>
+            <a href="/" class="brand-link">
+              <img src="/assets/favicon.svg" alt="" width="26" height="26" class="brand-mark" aria-hidden="true" />
+              <span>Oh My Stream</span>
+            </a>
+            <p style="margin-top:0.75rem;max-width:34ch;">
+              Your Stream, Your Style. Local streaming overlay and real-time alert studio
+              for Windows creators.
+            </p>
+          </div>
+
+          <div class="footer-col">
+            <h4>Product</h4>
+            <ul>
+              <li><a href="/features">Features</a></li>
+              <li><a href="/styles">Styles Gallery</a></li>
+              <li><a href="/download">Download</a></li>
+              <li><a href="/changelog">Changelog</a></li>
+            </ul>
+          </div>
+
+          <div class="footer-col">
+            <h4>Resources</h4>
+            <ul>
+              <li><a href="/docs">Documentation</a></li>
+              <li><a href="/docs#tiktok-live-studio">TikTok LIVE Studio Guide</a></li>
+              <li><a href="/docs#obs-setup">OBS Studio Guide</a></li>
+              <li><a href="/about">About OMS</a></li>
+            </ul>
+          </div>
+
+          <div class="footer-col">
+            <h4>Community &amp; Source</h4>
+            <ul>
+              <li><a href="https://github.com/ohmystream/oh-my-stream" data-config-href="githubRepoUrl" rel="noopener noreferrer">GitHub Repository</a></li>
+              <li><a href="https://github.com/ohmystream/oh-my-stream/releases" data-config-href="githubReleasesUrl" rel="noopener noreferrer">GitHub Releases</a></li>
+              <li><a href="https://github.com/ohmystream/oh-my-stream/issues" data-config-href="githubIssuesUrl" rel="noopener noreferrer">Issue Tracker &amp; Support</a></li>
+              <li><a href="https://discord.gg/ohmystream" data-config-href="discordUrl" rel="noopener noreferrer">Discord Community</a></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="footer-bottom">
+          <span>Oh My Stream (OMS) · Official Product Website</span>
+          <span class="tabular-nums">Latest Release: <span data-config-text="latestVersion">v0.2.0</span></span>
         </div>
       </div>
     </footer>
+
+    <script type="module" src="/js/layout.js"></script>
+    <script type="module" src="/js/home.js"></script>
   </body>
 </html>
