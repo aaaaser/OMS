@@ -1,4 +1,13 @@
-import { OMS_SITE_CONFIG } from "/config/site-config.js";
+import {
+  getDictionary,
+  getLocaleFromPath,
+  resolvePreferredLanguage,
+} from "/translations/index.js";
+
+const locale =
+  getLocaleFromPath(window.location.pathname) || resolvePreferredLanguage();
+const stylesConfig = getDictionary(locale).styles;
+const labels = stylesConfig.labels;
 
 const grid = document.getElementById("styles-gallery-grid");
 const filterButtons = document.querySelectorAll("[data-style-filter]");
@@ -11,6 +20,39 @@ const modalDesc = document.getElementById("style-modal-desc");
 const modalActions = document.getElementById("style-modal-actions");
 
 let currentCategory = "all";
+let lastTriggerBtn = null;
+
+function createStyleSampleElement(style, isModal = false) {
+  const sample = document.createElement("div");
+  sample.className = "style-alert-sample";
+  sample.style.background = style.bgColor;
+  sample.style.color = style.accentColor;
+  sample.style.borderColor = style.accentColor;
+
+  const meta = document.createElement("div");
+  meta.style.fontSize = isModal ? "0.78rem" : "0.75rem";
+  meta.style.fontWeight = "600";
+  meta.style.color = style.accentColor;
+  meta.textContent = style.categoryLabel;
+
+  const user = document.createElement("div");
+  user.style.fontFamily = "var(--font-display)";
+  user.style.fontWeight = "700";
+  user.style.fontSize = isModal ? "1.25rem" : "1.02rem";
+  user.style.marginTop = isModal ? "0.25rem" : "0.2rem";
+  user.style.color = style.textColor;
+  user.textContent = style.sampleUser;
+
+  const msg = document.createElement("div");
+  msg.style.fontSize = isModal ? "0.92rem" : "0.84rem";
+  msg.style.color = style.textColor;
+  msg.style.opacity = isModal ? "0.88" : "0.86";
+  if (isModal) msg.style.marginTop = "0.2rem";
+  msg.textContent = style.sampleMessage;
+
+  sample.append(meta, user, msg);
+  return sample;
+}
 
 function createStyleCard(style) {
   const card = document.createElement("article");
@@ -19,35 +61,7 @@ function createStyleCard(style) {
 
   const previewBox = document.createElement("div");
   previewBox.className = "style-preview-box";
-
-  const alertSample = document.createElement("div");
-  alertSample.className = "style-alert-sample";
-  alertSample.style.background = style.bgColor;
-  alertSample.style.color = style.accentColor;
-  alertSample.style.borderColor = style.accentColor;
-
-  const sampleMeta = document.createElement("div");
-  sampleMeta.style.fontSize = "0.75rem";
-  sampleMeta.style.fontWeight = "600";
-  sampleMeta.style.color = style.accentColor;
-  sampleMeta.textContent = style.categoryLabel;
-
-  const sampleTitle = document.createElement("div");
-  sampleTitle.style.fontFamily = "var(--font-display)";
-  sampleTitle.style.fontWeight = "700";
-  sampleTitle.style.fontSize = "1.02rem";
-  sampleTitle.style.marginTop = "0.2rem";
-  sampleTitle.style.color = style.textColor;
-  sampleTitle.textContent = style.sampleUser;
-
-  const sampleSub = document.createElement("div");
-  sampleSub.style.fontSize = "0.84rem";
-  sampleSub.style.color = style.textColor;
-  sampleSub.style.opacity = "0.86";
-  sampleSub.textContent = style.sampleMessage;
-
-  alertSample.append(sampleMeta, sampleTitle, sampleSub);
-  previewBox.appendChild(alertSample);
+  previewBox.appendChild(createStyleSampleElement(style, false));
 
   const body = document.createElement("div");
   body.className = "style-card-body";
@@ -55,7 +69,16 @@ function createStyleCard(style) {
   const copyWrap = document.createElement("div");
   const metaLine = document.createElement("div");
   metaLine.className = "meta-line";
-  metaLine.innerHTML = `<span>${style.categoryLabel}</span><span class="meta-sep" aria-hidden="true">·</span><span>${style.isDemo ? "Demo Preview" : "Included .omsstyle"}</span>`;
+
+  const catSpan = document.createElement("span");
+  catSpan.textContent = style.categoryLabel;
+  const sepSpan = document.createElement("span");
+  sepSpan.className = "meta-sep";
+  sepSpan.setAttribute("aria-hidden", "true");
+  sepSpan.textContent = "·";
+  const badgeSpan = document.createElement("span");
+  badgeSpan.textContent = style.isDemo ? labels.demoBadge : labels.includedBadge;
+  metaLine.append(catSpan, sepSpan, badgeSpan);
 
   const heading = document.createElement("h3");
   heading.style.marginTop = "0.45rem";
@@ -75,8 +98,11 @@ function createStyleCard(style) {
   const inspectBtn = document.createElement("button");
   inspectBtn.type = "button";
   inspectBtn.className = "btn btn-secondary btn-sm";
-  inspectBtn.textContent = "Inspect Details";
-  inspectBtn.addEventListener("click", () => openStyleModal(style));
+  inspectBtn.textContent = labels.inspectBtn;
+  inspectBtn.addEventListener("click", () => {
+    lastTriggerBtn = inspectBtn;
+    openStyleModal(style);
+  });
   actions.appendChild(inspectBtn);
 
   if (style.downloadUrl) {
@@ -84,7 +110,7 @@ function createStyleCard(style) {
     dlLink.href = style.downloadUrl;
     dlLink.download = style.downloadFilename || `${style.id}.omsstyle`;
     dlLink.className = "btn btn-primary btn-sm";
-    dlLink.textContent = "Download .omsstyle";
+    dlLink.textContent = labels.downloadBtn;
     actions.appendChild(dlLink);
   }
 
@@ -96,9 +122,17 @@ function createStyleCard(style) {
 function renderGallery() {
   if (!grid) return;
   grid.innerHTML = "";
-  const items = OMS_SITE_CONFIG.demoStyles.filter(
+  const items = stylesConfig.items.filter(
     (s) => currentCategory === "all" || s.category === currentCategory
   );
+
+  if (items.length === 0) {
+    const empty = document.createElement("p");
+    empty.style.color = "var(--text-secondary)";
+    empty.textContent = labels.emptyState;
+    grid.appendChild(empty);
+    return;
+  }
 
   for (const style of items) {
     grid.appendChild(createStyleCard(style));
@@ -112,21 +146,12 @@ function openStyleModal(style) {
 
   modalTitle.textContent = style.name;
   modalMeta.textContent = `${style.categoryLabel} · ${style.animationLabel} · ${
-    style.isDemo ? "Demo Preset (Editable inside OMS App)" : "Built-in .omsstyle Package"
+    style.isDemo ? labels.demoBadge : labels.includedBadge
   }`;
   modalDesc.textContent = style.description;
 
   modalPreviewBox.innerHTML = "";
-  const sample = document.createElement("div");
-  sample.className = "style-alert-sample";
-  sample.style.background = style.bgColor;
-  sample.style.borderColor = style.accentColor;
-  sample.innerHTML = `
-    <div style="font-size:0.78rem;font-weight:600;color:${style.accentColor}">${style.categoryLabel}</div>
-    <div style="font-family:var(--font-display);font-size:1.25rem;font-weight:700;color:${style.textColor};margin-top:0.25rem">${style.sampleUser}</div>
-    <div style="font-size:0.92rem;color:${style.textColor};opacity:0.88;margin-top:0.2rem">${style.sampleMessage}</div>
-  `;
-  modalPreviewBox.appendChild(sample);
+  modalPreviewBox.appendChild(createStyleSampleElement(style, true));
 
   modalActions.innerHTML = "";
   if (style.downloadUrl) {
@@ -134,14 +159,13 @@ function openStyleModal(style) {
     dl.href = style.downloadUrl;
     dl.download = style.downloadFilename || `${style.id}.omsstyle`;
     dl.className = "btn btn-primary btn-sm";
-    dl.textContent = "Download .omsstyle File";
+    dl.textContent = labels.modalDownloadBtn;
     modalActions.appendChild(dl);
   } else {
     const note = document.createElement("span");
     note.style.fontSize = "0.86rem";
     note.style.color = "var(--text-secondary)";
-    note.textContent =
-      "Available as an interactive preset inside the local OMS Overlay Library and exportable to .omsstyle from your studio.";
+    note.textContent = labels.modalDemoNote;
     modalActions.appendChild(note);
   }
 
@@ -152,6 +176,9 @@ function openStyleModal(style) {
 function closeStyleModal() {
   if (!modal) return;
   modal.hidden = true;
+  if (lastTriggerBtn && typeof lastTriggerBtn.focus === "function") {
+    lastTriggerBtn.focus();
+  }
 }
 
 for (const btn of filterButtons) {

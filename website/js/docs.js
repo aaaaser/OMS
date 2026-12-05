@@ -1,3 +1,13 @@
+import {
+  getDictionary,
+  getLocaleFromPath,
+  resolvePreferredLanguage,
+} from "/translations/index.js";
+
+const locale =
+  getLocaleFromPath(window.location.pathname) || resolvePreferredLanguage();
+const dict = getDictionary(locale);
+
 const navLinks = Array.from(document.querySelectorAll(".docs-nav a"));
 const sections = navLinks
   .map((link) => {
@@ -37,7 +47,7 @@ for (const btn of document.querySelectorAll("[data-copy-target]")) {
     try {
       await navigator.clipboard.writeText(text);
       const prev = btn.textContent;
-      btn.textContent = "Copied";
+      btn.textContent = dict.common.copied;
       window.setTimeout(() => {
         btn.textContent = prev;
       }, 1500);

@@ -2,45 +2,67 @@
 
 Website resmi pengenalan, dokumentasi, galeri style, dan distribusi rilis untuk **Oh My Stream (OMS)** — *Your Stream, Your Style.*
 
-Website ini sepenuhnya terpisah dari runtime lokal aplikasi OMS (`server.ts`, WebSocket, virtual host, `Start OMS.bat`) dan dirancang untuk dipublikasikan sebagai static site di **Vercel**.
+Website ini sepenuhnya terpisah dari runtime lokal aplikasi OMS (`server.ts`, WebSocket, virtual host, `Start OMS.bat`) dan dirancang untuk dipublikasikan sebagai static site multi-bahasa di **Vercel**.
+
+## Struktur Bahasa & URL (i18n)
+
+Bahasa yang didukung secara resmi:
+- **Bahasa Indonesia (`id`)** — Default
+- **English (`en`)**
+
+Setiap halaman dibuat secara statis ke `website/dist/` lengkap dengan tag `<html lang>`, `<link rel="canonical">`, `<link rel="alternate" hreflang="...">`, Open Graph (`og:locale`), dan `sitemap.xml` multi-bahasa:
+
+| Halaman | Bahasa Indonesia (`id`) | English (`en`) |
+| --- | --- | --- |
+| Home | `/id/` | `/en/` |
+| Features | `/id/features/` | `/en/features/` |
+| Styles Gallery | `/id/styles/` | `/en/styles/` |
+| Download | `/id/download/` | `/en/download/` |
+| Documentation | `/id/documentation/` | `/en/documentation/` |
+| FAQ | `/id/faq/` | `/en/faq/` |
+| Changelog | `/id/changelog/` | `/en/changelog/` |
+| About | `/id/about/` | `/en/about/` |
+
+- Mengunjungi `/` atau rute lama tanpa awalan bahasa akan memilih bahasa dari preferensi tersimpan (`localStorage` key `oms_website_lang`), lalu fallback ke bahasa browser jika tersedia, dan default ke `/id/`.
+- Language Switcher di navbar (desktop & mobile) menyimpan pilihan manual pengunjung dan mengarahkan ke halaman yang sama pada bahasa target.
 
 ## Struktur Folder
 
 ```text
 website/
-├── index.html                   # Home page
-├── features/index.html          # Features page
-├── styles/index.html            # Styles Gallery page
-├── download/index.html          # Windows Download page
-├── docs/index.html              # Documentation (12 sections)
-├── changelog/index.html         # Release Changelog
-├── about/index.html             # About OMS
-├── 404.html                     # Custom 404 page
-├── robots.txt
-├── sitemap.xml
-├── vercel.json                  # cleanUrls & asset caching headers
-├── package.json                 # dev, build, preview scripts
 ├── config/
-│   └── site-config.js           # Konfigurasi URL GitHub, versi, demo style, changelog
+│   └── site-config.js           # Konfigurasi netral bahasa (URL GitHub, versi, sosial)
+├── translations/
+│   ├── languages.js             # Registry bahasa yang didukung (DEFAULT_LANGUAGE = "id")
+│   ├── id.js                    # Dictionary Bahasa Indonesia
+│   ├── en.js                    # Dictionary Bahasa Inggris
+│   └── index.js                 # Resolver URL, preferensi localStorage, deteksi browser
 ├── css/
 │   └── main.css
 ├── js/
-│   ├── layout.js
-│   ├── home.js
-│   ├── styles-gallery.js
-│   ├── docs.js
-│   └── changelog.js
+│   ├── layout.js                # Switcher bahasa navbar/mobile, keyboard nav, bindings
+│   ├── home.js                  # Simulator overlay interaktif
+│   ├── styles-gallery.js        # Galeri filter & modal pratinjau .omsstyle
+│   ├── docs.js                  # Scroll spy dokumentasi & tombol salin perintah
+│   ├── changelog.js             # Renderer changelog terlokalisasi
+│   └── not-found.js             # Lokalisasi halaman 404.html secara dinamis
 ├── assets/
-│   ├── favicon.svg
-│   └── images/
-│       ├── studio-backdrop.jpg
-│       └── signal-mesh.jpg
 ├── downloads/
 │   └── gift-celebration.omsstyle
-└── scripts/
-    ├── build.mjs                # Menghasilkan dist/ & memvalidasi seluruh link/asset
-    └── dev-server.mjs           # Server statis lokal
+├── scripts/
+│   ├── render-pages.mjs         # Generator HTML multi-bahasa, 404, sitemap, robots
+│   ├── build.mjs                # Build ke dist/, audit kesetaraan key, & validasi link
+│   └── dev-server.mjs           # Server statis lokal dengan auto-rebuild
+├── vercel.json
+└── package.json
 ```
+
+## Menambah Bahasa Baru
+
+Arsitektur i18n dirancang modular:
+1. Tambahkan metadata bahasa baru pada array `SUPPORTED_LANGUAGES` di `website/translations/languages.js`.
+2. Salin `website/translations/id.js` menjadi `website/translations/<kode>.js`, terjemahkan seluruh key, lalu daftarkan pada `TRANSLATION_DICTIONARIES` di `website/translations/index.js`.
+3. Jalankan `npm run build` — skrip build otomatis memverifikasi kesetaraan seluruh key terjemahan, merender halaman `/<kode>/...`, menambahkan opsi ke Language Switcher, serta memperbarui `sitemap.xml` dan tag `hreflang`.
 
 ## Menjalankan Secara Lokal
 
@@ -50,22 +72,12 @@ Dari folder `website/`:
 npm run dev
 ```
 
-Atau mem-build dan menguji hasil output produksi (`dist/`):
+Atau build dan pratinjau hasil output produksi (`dist/`):
 
 ```bash
 npm run build
 npm run preview
 ```
-
-## Konfigurasi Konten & Tautan
-
-Edit `website/config/site-config.js` untuk memperbarui:
-- `latestVersion`, `releaseDate`, `downloadUrl`
-- `githubRepoUrl`, `githubReleasesUrl`, `githubIssuesUrl`
-- `socialLinks` (`discord`, `youtube`, `x`)
-- `demoStyles` dan `changelog`
-
-Jika memindahkan domain utama dari `https://ohmystream.vercel.app` ke domain kustom, perbarui juga URL kanonis di `robots.txt`, `sitemap.xml`, dan tag `<link rel="canonical">` / `og:image`.
 
 ## Konfigurasi Deployment Vercel
 
@@ -76,4 +88,4 @@ Saat menghubungkan repositori GitHub OMS ke **Vercel**:
 - **Build Command**: `npm run build`
 - **Output Directory**: `dist`
 
-`website/vercel.json` sudah mengaktifkan `cleanUrls: true` sehingga halaman seperti `/features`, `/styles`, `/download`, `/docs`, `/changelog`, dan `/about` tidak menghasilkan `404` saat dibuka langsung atau direfresh.
+`website/vercel.json` mengaktifkan `cleanUrls: true` dan `trailingSlash: true` agar seluruh rute `/id/...` dan `/en/...` berfungsi normal saat dibuka langsung atau di-refresh.

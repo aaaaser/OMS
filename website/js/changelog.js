@@ -1,18 +1,42 @@
-import { OMS_SITE_CONFIG } from "/config/site-config.js";
+import {
+  getDictionary,
+  getLocaleFromPath,
+  resolvePreferredLanguage,
+} from "/translations/index.js";
+
+const locale =
+  getLocaleFromPath(window.location.pathname) || resolvePreferredLanguage();
+const changelogData = getDictionary(locale).changelog;
 
 const container = document.getElementById("changelog-entries");
 
 if (container) {
   container.innerHTML = "";
 
-  for (const release of OMS_SITE_CONFIG.changelog) {
+  for (const release of changelogData.entries) {
     const article = document.createElement("article");
     article.className = "changelog-entry";
     article.id = release.version;
 
     const meta = document.createElement("div");
     meta.className = "meta-line";
-    meta.innerHTML = `<strong style="color:var(--accent-blue);font-family:var(--font-mono)">${release.version}</strong><span class="meta-sep" aria-hidden="true">·</span><time class="tabular-nums" datetime="${release.date}">${release.date}</time>`;
+
+    const versionStrong = document.createElement("strong");
+    versionStrong.style.color = "var(--accent-blue)";
+    versionStrong.style.fontFamily = "var(--font-mono)";
+    versionStrong.textContent = release.version;
+
+    const sep = document.createElement("span");
+    sep.className = "meta-sep";
+    sep.setAttribute("aria-hidden", "true");
+    sep.textContent = "·";
+
+    const timeEl = document.createElement("time");
+    timeEl.className = "tabular-nums";
+    timeEl.setAttribute("datetime", release.date);
+    timeEl.textContent = release.date;
+
+    meta.append(versionStrong, sep, timeEl);
 
     const title = document.createElement("h2");
     title.style.fontSize = "1.45rem";
@@ -28,9 +52,9 @@ if (container) {
     columns.className = "changelog-columns";
 
     const groups = [
-      { label: "New Features", items: release.features },
-      { label: "Improvements", items: release.improvements },
-      { label: "Bug Fixes", items: release.fixes },
+      { label: changelogData.labels.features, items: release.features },
+      { label: changelogData.labels.improvements, items: release.improvements },
+      { label: changelogData.labels.fixes, items: release.fixes },
     ];
 
     for (const grp of groups) {

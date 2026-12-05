@@ -2,11 +2,12 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildWebsite } from "./build.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
-const useDist = process.argv.includes("--dist");
-const serveRoot = useDist ? path.join(rootDir, "dist") : rootDir;
+const distDir = path.join(rootDir, "dist");
+const useDistOnly = process.argv.includes("--dist");
 const port = Number(process.env.PORT || 4173);
 
 const MIME_TYPES = {
@@ -24,14 +25,36 @@ const MIME_TYPES = {
   ".omsstyle": "application/json; charset=utf-8",
 };
 
+if (!useDistOnly) {
+  buildWebsite();
+
+  const watchTargets = ["config", "css", "js", "translations", "scripts"];
+  let rebuildTimer = null;
+  for (const folder of watchTargets) {
+    const targetPath = path.join(rootDir, folder);
+    if (!fs.existsSync(targetPath)) continue;
+    fs.watch(targetPath, { recursive: true }, () => {
+      if (rebuildTimer) clearTimeout(rebuildTimer);
+      rebuildTimer = setTimeout(() => {
+        try {
+          buildWebsite({ silent: true });
+          console.log("[OMS Website] Rebuilt localized static output.");
+        } catch (err) {
+          console.error("[OMS Website] Rebuild error:", err);
+        }
+      }, 150);
+    });
+  }
+}
+
 function resolveFile(urlPath) {
   const clean = decodeURIComponent(urlPath.split("?")[0]).replace(/\/+$/, "") || "/";
   if (clean === "/") {
-    return path.join(serveRoot, "index.html");
+    return path.join(distDir, "index.html");
   }
   const rel = clean.replace(/^\/+/, "");
-  const safePath = path.resolve(serveRoot, rel);
-  if (!safePath.startsWith(serveRoot + path.sep) && safePath !== serveRoot) {
+  const safePath = path.resolve(distDir, rel);
+  if (!safePath.startsWith(distDir + path.sep) && safePath !== distDir) {
     return null;
   }
 
@@ -63,7 +86,7 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const notFoundPage = path.join(serveRoot, "404.html");
+  const notFoundPage = path.join(distDir, "404.html");
   res.writeHead(404, { "Content-Type": "text/html; charset=utf-8" });
   if (fs.existsSync(notFoundPage)) {
     fs.createReadStream(notFoundPage).pipe(res);
@@ -73,7 +96,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-  console.log(
-    `[OMS Website] Serving ${serveRoot} at http://127.0.0.1:${port}/`
-  );
+  console.log(`[OMS Website] Serving ${distDir} at http://127.0.0.1:${port}/`);
 });
