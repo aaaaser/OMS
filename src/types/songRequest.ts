@@ -191,6 +191,8 @@ export type PlayerRuntimeStatus =
   | "autoplay-blocked"
   | "error";
 
+export type RepeatMode = "off" | "one" | "all";
+
 export interface SongRequestPlayerState {
   status: PlayerRuntimeStatus;
   currentRequestId: string | null;
@@ -198,6 +200,9 @@ export interface SongRequestPlayerState {
   currentSeconds: number;
   durationSeconds: number;
   volume: number;
+  muted?: boolean;
+  repeatMode?: RepeatMode;
+  shuffleMode?: boolean;
   autoplayBlocked: boolean;
   errorMessage: string | null;
   updatedAt: string;

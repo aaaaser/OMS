@@ -848,7 +848,9 @@ async function startServer() {
         typeof body.requestId === "string" && body.requestId.trim()
           ? body.requestId.trim()
           : undefined;
-      const current = songRequestManager.playNext(requestId);
+      const shuffle =
+        typeof body.shuffleMode === "boolean" ? body.shuffleMode : undefined;
+      const current = songRequestManager.playNext(requestId, { shuffle });
       res.json({ currentSong: current, snapshot: songRequestManager.getSnapshot() });
     } catch (err) {
       handleSongRequestError(res, err);
@@ -983,6 +985,12 @@ async function startServer() {
   app.post("/api/song-request/player/state", (req, res) => {
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
+      const repeatMode =
+        body.repeatMode === "one" ||
+        body.repeatMode === "all" ||
+        body.repeatMode === "off"
+          ? body.repeatMode
+          : undefined;
       const playerState = songRequestManager.reportPlayerState({
         requestId:
           typeof body.requestId === "string" ? body.requestId : undefined,
@@ -999,6 +1007,10 @@ async function startServer() {
             ? body.durationSeconds
             : undefined,
         volume: typeof body.volume === "number" ? body.volume : undefined,
+        muted: typeof body.muted === "boolean" ? body.muted : undefined,
+        repeatMode,
+        shuffleMode:
+          typeof body.shuffleMode === "boolean" ? body.shuffleMode : undefined,
         errorMessage:
           typeof body.errorMessage === "string" ? body.errorMessage : null,
       });
@@ -1015,7 +1027,18 @@ async function startServer() {
         typeof body.requestId === "string" && body.requestId.trim()
           ? body.requestId.trim()
           : undefined;
-      const currentSong = songRequestManager.handleTrackEnded(requestId);
+      const repeatMode =
+        body.repeatMode === "one" ||
+        body.repeatMode === "all" ||
+        body.repeatMode === "off"
+          ? body.repeatMode
+          : undefined;
+      const shuffleMode =
+        typeof body.shuffleMode === "boolean" ? body.shuffleMode : undefined;
+      const currentSong = songRequestManager.handleTrackEnded(requestId, {
+        repeatMode,
+        shuffleMode,
+      });
       res.json({ currentSong, snapshot: songRequestManager.getSnapshot() });
     } catch (err) {
       handleSongRequestError(res, err);

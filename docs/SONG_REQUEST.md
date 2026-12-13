@@ -23,12 +23,12 @@ Fitur **Song Request** memungkinkan host mengelola playlist lagu pribadi berbasi
 4. Jika judul cocok dengan lagu di **Song Library**, permintaan masuk ke **Antrean Lagu** (atau menunggu persetujuan host bila mode moderasi aktif).
 5. Jika judul tidak ditemukan di library, permintaan tercatat di daftar **Permintaan Tidak Ditemukan** dan **Riwayat Permintaan** agar host dapat memantau atau langsung menambahkannya ke Song Library.
 
-### C. Mengelola Antrean & Memutar Lagu
-- Buka tab **Antrean Lagu** untuk melakukan **Putar Berikutnya**, **Setujui**, **Lewati (Skip)**, **Tolak (Reject)**, ubah urutan antrean, atau **Kosongkan Antrean**.
-- Tab **Pemutar** menggunakan YouTube IFrame Player resmi:
-  - Mendukung Play/Pause, Next, Previous, Seek bar, kontrol Volume/Mute, dan auto-advance otomatis ke lagu berikutnya saat lagu selesai.
-  - Player tetap aktif di latar belakang saat Anda berpindah ke tab Song Library, Antrean, atau Pengaturan selama masih berada di halaman `/song-request`.
-  - Jika browser memblokir autoplay bersuara, OMS menampilkan tombol intervensi satu klik **Putar Sekarang**.
+### C. Mengelola Antrean & Persistent Music Player
+- Buka tab **Request Queue** untuk melakukan **Putar Berikutnya**, **Setujui**, **Lewati (Skip)**, **Tolak (Reject)**, ubah urutan antrean, atau **Kosongkan Antrean**.
+- Pemutar musik menggunakan satu instance **YouTube IFrame Player** global (`MusicPlayerProvider` di root dashboard) sehingga **musik tetap berjalan tanpa terputus** saat Anda berpindah ke Dashboard, Overlays, TikTok Events, Settings, maupun antar-tab di Song Request.
+- **Global Mini Player** selalu tersedia di bagian bawah layout dashboard untuk mengontrol Play/Pause, Next, Previous, Seek progress bar, Volume/Mute, **Shuffle**, **Repeat (`Off` / `All` / `One`)**, melihat status jujur (`Playing`, `Paused`, `Memuat...`, `Autoplay Diblokir`, `Playback Bermasalah`), serta tombol cepat **Buka Player** (`/song-request?tab=player`).
+- Setelah refresh halaman penuh, lagu aktif, antrean, volume, mute, shuffle, dan repeat dipulihkan dengan status `Paused` siap diputar ulang tanpa mengklaim audio tetap berjalan saat reload.
+- Browser Source (`/overlay/...`) terisolasi penuh dan tidak pernah membuat instance pemutar YouTube terpisah.
 
 ### D. Browser Source Overlay (OBS / TikTok LIVE Studio)
 1. Buka tab **Overlays** atau **Settings** di halaman **Song Request**.

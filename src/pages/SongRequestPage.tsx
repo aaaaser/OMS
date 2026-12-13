@@ -17,13 +17,14 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { RequestQueueTab } from "../components/songRequest/RequestQueueTab";
 import { SongRequestOverlaySection } from "../components/songRequest/SongRequestOverlaySection";
 import { SongRequestSettingsTab } from "../components/songRequest/SongRequestSettingsTab";
 import { YouTubePlayerPanel } from "../components/songRequest/YouTubePlayerPanel";
+import { useMusicPlayer } from "../context/MusicPlayerContext";
 import { useStreamWorkspace } from "../context/StreamWorkspaceContext";
-import { subscribeDashboardFeed } from "../services/overlayRealtime";
 import {
   songRequestService,
   type ResolvedPreviewResponse,
@@ -35,12 +36,45 @@ import type {
 
 type SongRequestTab = "library" | "queue" | "player" | "overlays" | "settings";
 
+function parseTabParam(raw: string | null): SongRequestTab {
+  if (
+    raw === "library" ||
+    raw === "queue" ||
+    raw === "player" ||
+    raw === "overlays" ||
+    raw === "settings"
+  ) {
+    return raw;
+  }
+  return "library";
+}
+
 export function SongRequestPage() {
   const { showToast } = useStreamWorkspace();
-  const [activeTab, setActiveTab] = useState<SongRequestTab>("library");
-  const [snapshot, setSnapshot] = useState<SongRequestStateSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const {
+    snapshot,
+    setSnapshot,
+    refreshSnapshot,
+    loading,
+    loadError,
+    playSongFromQueue,
+  } = useMusicPlayer();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeTab, setActiveTabState] = useState<SongRequestTab>(() =>
+    parseTabParam(searchParams.get("tab"))
+  );
+
+  useEffect(() => {
+    const paramTab = searchParams.get("tab");
+    if (paramTab) {
+      setActiveTabState(parseTabParam(paramTab));
+    }
+  }, [searchParams]);
+
+  const setActiveTab = (tab: SongRequestTab) => {
+    setActiveTabState(tab);
+    setSearchParams({ tab }, { replace: true });
+  };
 
   // Add YouTube URL state
   const [urlInput, setUrlInput] = useState("");
@@ -60,38 +94,7 @@ export function SongRequestPage() {
   const [deleteTarget, setDeleteTarget] = useState<SongLibraryItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const fetchSnapshot = useCallback(async () => {
-    try {
-      setLoadError(null);
-      const data = await songRequestService.getState();
-      setSnapshot(data);
-    } catch (err) {
-      setLoadError(
-        err instanceof Error
-          ? err.message
-          : "Gagal memuat data Song Request."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void fetchSnapshot();
-  }, [fetchSnapshot]);
-
-  useEffect(() => {
-    const unsub = subscribeDashboardFeed({
-      onSongRequestState: (liveSnapshot) => {
-        setSnapshot(liveSnapshot);
-        setLoading(false);
-        if (liveSnapshot.recentNotice?.message) {
-          showToast(liveSnapshot.recentNotice.message);
-        }
-      },
-    });
-    return unsub;
-  }, [showToast]);
+  // Playlist state uses shared MusicPlayerContext snapshot & WS subscription
 
   const filteredPlaylist = useMemo(() => {
     const items = snapshot?.playlist ?? [];
@@ -256,12 +259,7 @@ export function SongRequestPage() {
   };
 
   const handlePlayNext = async (requestId?: string) => {
-    try {
-      const { snapshot: nextSnapshot } = await songRequestService.playNext(requestId);
-      setSnapshot(nextSnapshot);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Gagal memutar lagu berikutnya");
-    }
+    await playSongFromQueue(requestId);
   };
 
   const handleApproveRequest = async (requestId: string) => {
@@ -352,41 +350,7 @@ export function SongRequestPage() {
     }
   };
 
-  const handleReportPlayerState = useCallback(
-    async (
-      input: Parameters<typeof songRequestService.reportPlayerState>[0]
-    ) => {
-      try {
-        const { snapshot: nextSnapshot } =
-          await songRequestService.reportPlayerState(input);
-        setSnapshot(nextSnapshot);
-      } catch {
-        // Non-fatal player heartbeat failure
-      }
-    },
-    []
-  );
-
-  const handleTrackEnded = useCallback(async (requestId?: string) => {
-    try {
-      const { snapshot: nextSnapshot } =
-        await songRequestService.notifyTrackEnded(requestId);
-      setSnapshot(nextSnapshot);
-    } catch {
-      // Ignore transient advance error
-    }
-  }, []);
-
-  const handlePlayerPrevious = useCallback(async () => {
-    try {
-      const { snapshot: nextSnapshot } = await songRequestService.playPrevious();
-      setSnapshot(nextSnapshot);
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : "Belum ada lagu sebelumnya"
-      );
-    }
-  }, [showToast]);
+  // Player transport actions handled globally via MusicPlayerContext
 
   const handleUpdateOverlays = async (
     patch: Parameters<typeof songRequestService.updateOverlayConfigs>[0]
@@ -549,7 +513,7 @@ export function SongRequestPage() {
           <p className="text-sm font-medium text-red-200">{loadError}</p>
           <button
             type="button"
-            onClick={() => void fetchSnapshot()}
+            onClick={() => void refreshSnapshot()}
             className="rounded-lg border border-white/15 bg-white/10 px-4 py-2 text-xs font-medium text-white hover:bg-white/15 cursor-pointer"
           >
             Coba Lagi
@@ -893,6 +857,8 @@ export function SongRequestPage() {
           onReorderQueue={handleReorderQueue}
           onClearHistory={handleClearHistory}
         />
+      ) : activeTab === "player" && snapshot ? (
+        <YouTubePlayerPanel />
       ) : activeTab === "overlays" && snapshot ? (
         <SongRequestOverlaySection
           overlayConfigs={snapshot.overlayConfigs}
@@ -909,27 +875,6 @@ export function SongRequestPage() {
           onUpdateOverlays={handleUpdateOverlays}
         />
       ) : null}
-
-      {/* Keep YouTube IFrame Player mounted across all 4 tabs so music stays uninterrupted */}
-      {!loading && !loadError && snapshot && (
-        <YouTubePlayerPanel
-          mode={activeTab === "player" ? "full" : "mini"}
-          currentSong={snapshot.currentSong}
-          pendingCount={
-            snapshot.queue.filter((q) => q.status === "Pending").length
-          }
-          onReportState={handleReportPlayerState}
-          onTrackEnded={handleTrackEnded}
-          onNext={() =>
-            snapshot.currentSong
-              ? handleSkipRequest(snapshot.currentSong.requestId)
-              : handlePlayNext()
-          }
-          onPrevious={handlePlayerPrevious}
-          onStartQueue={() => handlePlayNext()}
-          onOpenPlayerTab={() => setActiveTab("player")}
-        />
-      )}
 
       {/* Confirmation Modal for Song Deletion */}
       {deleteTarget && (

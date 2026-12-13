@@ -1,5 +1,6 @@
 import type {
   PlayerRuntimeStatus,
+  RepeatMode,
   SongLibraryItem,
   SongNowPlayingOverlayConfig,
   SongPlaylistOverlayConfig,
@@ -126,14 +127,20 @@ export const songRequestService = {
   },
 
   playNext(
-    requestId?: string
+    requestId?: string,
+    options?: { shuffleMode?: boolean }
   ): Promise<{ currentSong: SongRequestQueueItem | null; snapshot: SongRequestStateSnapshot }> {
     return requestJson<{
       currentSong: SongRequestQueueItem | null;
       snapshot: SongRequestStateSnapshot;
     }>("/api/song-request/queue/play-next", {
       method: "POST",
-      body: JSON.stringify(requestId ? { requestId } : {}),
+      body: JSON.stringify({
+        ...(requestId ? { requestId } : {}),
+        ...(typeof options?.shuffleMode === "boolean"
+          ? { shuffleMode: options.shuffleMode }
+          : {}),
+      }),
     });
   },
 
@@ -244,6 +251,9 @@ export const songRequestService = {
     currentSeconds?: number;
     durationSeconds?: number;
     volume?: number;
+    muted?: boolean;
+    repeatMode?: RepeatMode;
+    shuffleMode?: boolean;
     errorMessage?: string | null;
   }): Promise<{
     playerState: SongRequestPlayerState;
@@ -258,7 +268,10 @@ export const songRequestService = {
     });
   },
 
-  notifyTrackEnded(requestId?: string): Promise<{
+  notifyTrackEnded(
+    requestId?: string,
+    options?: { repeatMode?: RepeatMode; shuffleMode?: boolean }
+  ): Promise<{
     currentSong: SongRequestQueueItem | null;
     snapshot: SongRequestStateSnapshot;
   }> {
@@ -267,7 +280,13 @@ export const songRequestService = {
       snapshot: SongRequestStateSnapshot;
     }>("/api/song-request/player/ended", {
       method: "POST",
-      body: JSON.stringify(requestId ? { requestId } : {}),
+      body: JSON.stringify({
+        ...(requestId ? { requestId } : {}),
+        ...(options?.repeatMode ? { repeatMode: options.repeatMode } : {}),
+        ...(typeof options?.shuffleMode === "boolean"
+          ? { shuffleMode: options.shuffleMode }
+          : {}),
+      }),
     });
   },
 

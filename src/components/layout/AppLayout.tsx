@@ -1,6 +1,7 @@
 import { CheckCircle2, RotateCcw, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { MusicPlayerProvider } from "../../context/MusicPlayerContext";
 import { useStreamWorkspace } from "../../context/StreamWorkspaceContext";
 import { subscribeDashboardFeed } from "../../services/overlayRealtime";
 import {
@@ -10,6 +11,7 @@ import {
 import type { OMSGiftEvent, TikTokConnectionState } from "../../types/tiktok";
 import type { WorkspaceDraftEntry } from "../../types/workspace";
 import { CreateOverlayModal } from "../overlays/CreateOverlayModal";
+import { GlobalMiniPlayer } from "./GlobalMiniPlayer";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 
@@ -35,7 +37,7 @@ function formatEditorLabel(editorKey: string): string {
   return editorKey;
 }
 
-export function AppLayout() {
+function AppLayoutShell() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -161,6 +163,8 @@ export function AppLayout() {
             <Outlet />
           </div>
         </main>
+
+        <GlobalMiniPlayer />
       </div>
 
       <CreateOverlayModal />
@@ -169,7 +173,7 @@ export function AppLayout() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 rounded-lg border border-[#7C5CFF]/35 bg-[#141722] px-4 py-2.5 text-sm text-zinc-100 shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
+          className="fixed bottom-20 right-5 z-50 flex items-center gap-2.5 rounded-lg border border-[#7C5CFF]/35 bg-[#141722] px-4 py-2.5 text-sm text-zinc-100 shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
         >
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>{toast.text}</span>
@@ -184,5 +188,13 @@ export function AppLayout() {
         </div>
       )}
     </div>
+  );
+}
+
+export function AppLayout() {
+  return (
+    <MusicPlayerProvider>
+      <AppLayoutShell />
+    </MusicPlayerProvider>
   );
 }

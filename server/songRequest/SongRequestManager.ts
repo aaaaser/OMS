@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type {
   PlayerRuntimeStatus,
+  RepeatMode,
   SongLibraryItem,
   SongRequestHistoryItem,
   SongRequestNotice,
@@ -72,6 +73,9 @@ export class SongRequestManager {
       currentSeconds: 0,
       durationSeconds: this.currentSong?.durationSeconds ?? 0,
       volume: 80,
+      muted: false,
+      repeatMode: "off",
+      shuffleMode: false,
       autoplayBlocked: false,
       errorMessage: null,
       updatedAt: nowIso(),
@@ -426,12 +430,16 @@ export class SongRequestManager {
     return newItem;
   }
 
-  playNext(targetRequestId?: string): SongRequestQueueItem | null {
+  playNext(
+    targetRequestId?: string,
+    options?: { shuffle?: boolean }
+  ): SongRequestQueueItem | null {
     if (this.currentSong) {
       this.previousTracks = [this.currentSong, ...this.previousTracks].slice(0, 10);
       this.appendHistoryRecord(this.currentSong, "Completed");
     }
 
+    const useShuffle = options?.shuffle ?? Boolean(this.playerState.shuffleMode);
     let nextIndex = -1;
     if (targetRequestId) {
       nextIndex = this.queue.findIndex(
@@ -442,6 +450,17 @@ export class SongRequestManager {
           "Item antrean tidak ditemukan atau belum disetujui.",
           404
         );
+      }
+    } else if (useShuffle) {
+      const pendingIndices: number[] = [];
+      for (let i = 0; i < this.queue.length; i++) {
+        if (this.queue[i].status === "Pending") {
+          pendingIndices.push(i);
+        }
+      }
+      if (pendingIndices.length > 0) {
+        const pick = Math.floor(Math.random() * pendingIndices.length);
+        nextIndex = pendingIndices[pick];
       }
     } else {
       nextIndex = this.queue.findIndex((q) => q.status === "Pending");
@@ -940,6 +959,9 @@ export class SongRequestManager {
     currentSeconds?: number;
     durationSeconds?: number;
     volume?: number;
+    muted?: boolean;
+    repeatMode?: RepeatMode;
+    shuffleMode?: boolean;
     errorMessage?: string | null;
   }): SongRequestPlayerState {
     const validStatuses = new Set<PlayerRuntimeStatus>([
@@ -980,6 +1002,21 @@ export class SongRequestManager {
         ? Math.max(0, Math.min(100, Math.round(input.volume)))
         : this.playerState.volume;
 
+    const nextMuted =
+      typeof input.muted === "boolean"
+        ? input.muted
+        : Boolean(this.playerState.muted);
+
+    const nextRepeatMode: RepeatMode =
+      input.repeatMode === "one" || input.repeatMode === "all" || input.repeatMode === "off"
+        ? input.repeatMode
+        : (this.playerState.repeatMode ?? "off");
+
+    const nextShuffleMode =
+      typeof input.shuffleMode === "boolean"
+        ? input.shuffleMode
+        : Boolean(this.playerState.shuffleMode);
+
     const nextDuration =
       typeof input.durationSeconds === "number" &&
       Number.isFinite(input.durationSeconds) &&
@@ -1010,6 +1047,9 @@ export class SongRequestManager {
       currentSeconds: nextSeconds,
       durationSeconds: nextDuration,
       volume: nextVolume,
+      muted: nextMuted,
+      repeatMode: nextRepeatMode,
+      shuffleMode: nextShuffleMode,
       autoplayBlocked: nextStatus === "autoplay-blocked",
       errorMessage:
         typeof input.errorMessage === "string" && input.errorMessage.trim()
@@ -1027,7 +1067,10 @@ export class SongRequestManager {
     return { ...this.playerState };
   }
 
-  handleTrackEnded(requestId?: string): SongRequestQueueItem | null {
+  handleTrackEnded(
+    requestId?: string,
+    options?: { repeatMode?: RepeatMode; shuffleMode?: boolean }
+  ): SongRequestQueueItem | null {
     if (
       requestId &&
       this.currentSong &&
@@ -1035,7 +1078,50 @@ export class SongRequestManager {
     ) {
       return this.currentSong;
     }
-    return this.playNext();
+
+    const repeatMode: RepeatMode =
+      options?.repeatMode ?? this.playerState.repeatMode ?? "off";
+    const shuffleMode: boolean =
+      options?.shuffleMode ?? Boolean(this.playerState.shuffleMode);
+
+    this.playerState = {
+      ...this.playerState,
+      repeatMode,
+      shuffleMode,
+    };
+
+    if (repeatMode === "one" && this.currentSong) {
+      this.currentSong = { ...this.currentSong, status: "Pending" };
+      this.playerState = {
+        ...this.playerState,
+        status: "loading",
+        currentSeconds: 0,
+        autoplayBlocked: false,
+        errorMessage: null,
+        updatedAt: nowIso(),
+      };
+      this.persistQueue();
+      this.setNotice("info", `Mengulang lagu: "${this.currentSong.title}".`, {
+        requesterUsername: this.currentSong.requesterUsername,
+        songTitle: this.currentSong.title,
+      });
+      this.emitChange();
+      return this.currentSong;
+    }
+
+    if (repeatMode === "all" && this.currentSong) {
+      const loopedSong: SongRequestQueueItem = {
+        ...this.currentSong,
+        status: "Pending",
+      };
+      this.previousTracks = [this.currentSong, ...this.previousTracks].slice(0, 10);
+      this.appendHistoryRecord(this.currentSong, "Completed");
+      this.currentSong = null;
+      this.queue = [...this.queue, loopedSong];
+      return this.playNext(undefined, { shuffle: shuffleMode });
+    }
+
+    return this.playNext(undefined, { shuffle: shuffleMode });
   }
 
   playPrevious(): SongRequestQueueItem | null {
