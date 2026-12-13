@@ -2,6 +2,7 @@ import type {
   PlayerRuntimeStatus,
   SongLibraryItem,
   SongNowPlayingOverlayConfig,
+  SongPlaylistOverlayConfig,
   SongQueueOverlayConfig,
   SongRequestOverlayConfigs,
   SongRequestOverlaySnapshot,
@@ -291,6 +292,7 @@ export const songRequestService = {
   updateOverlayConfigs(patch: {
     nowPlaying?: Partial<SongNowPlayingOverlayConfig>;
     queue?: Partial<SongQueueOverlayConfig>;
+    playlist?: Partial<SongPlaylistOverlayConfig>;
   }): Promise<{
     overlayConfigs: SongRequestOverlayConfigs;
     snapshot: SongRequestStateSnapshot;

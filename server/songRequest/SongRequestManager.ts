@@ -123,6 +123,7 @@ export class SongRequestManager {
       overlayConfigs: {
         nowPlaying: { ...this.overlayConfigs.nowPlaying },
         queue: { ...this.overlayConfigs.queue },
+        playlist: { ...this.overlayConfigs.playlist },
       },
       playerState: { ...this.playerState },
       recentNotice: this.recentNotice ? { ...this.recentNotice } : null,
@@ -137,10 +138,12 @@ export class SongRequestManager {
       queue: this.queue
         .filter((q) => q.status === "Pending")
         .map((item) => ({ ...item })),
+      playlist: this.playlist.map((item) => ({ ...item })),
       playerStatus: this.playerState.status,
       overlayConfigs: {
         nowPlaying: { ...this.overlayConfigs.nowPlaying },
         queue: { ...this.overlayConfigs.queue },
+        playlist: { ...this.overlayConfigs.playlist },
       },
       updatedAt: this.updatedAt,
     };
@@ -1079,6 +1082,7 @@ export class SongRequestManager {
     return {
       nowPlaying: { ...this.overlayConfigs.nowPlaying },
       queue: { ...this.overlayConfigs.queue },
+      playlist: { ...this.overlayConfigs.playlist },
     };
   }
 }

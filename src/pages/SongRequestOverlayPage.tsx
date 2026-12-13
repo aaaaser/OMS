@@ -2,10 +2,15 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Disc3, ListMusic, Music2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { subscribeSongRequestOverlay } from "../services/overlayRealtime";
+import { PlaylistRunningTextRenderer } from "../components/songRequest/PlaylistRunningTextRenderer";
+import {
+  onOverlayRealtimeStatusChange,
+  subscribeSongRequestOverlay,
+} from "../services/overlayRealtime";
 import { songRequestService } from "../services/songRequestService";
 import {
   DEFAULT_SONG_NOW_PLAYING_OVERLAY_CONFIG,
+  DEFAULT_SONG_PLAYLIST_OVERLAY_CONFIG,
   DEFAULT_SONG_QUEUE_OVERLAY_CONFIG,
   type SongNowPlayingOverlayConfig,
   type SongQueueOverlayConfig,
@@ -272,7 +277,7 @@ export function SongQueueRenderer({
 export function SongRequestOverlayPage({
   type,
 }: {
-  type: "song-now-playing" | "song-queue";
+  type: "song-now-playing" | "song-queue" | "song-playlist";
 }) {
   const { id } = useParams<{ id: string }>();
   const [overlayState, setOverlayState] =
@@ -296,23 +301,34 @@ export function SongRequestOverlayPage({
   useEffect(() => {
     let cancelled = false;
 
-    void songRequestService
-      .getOverlayState()
-      .then((initial) => {
-        if (!cancelled) {
-          setOverlayState(initial);
-        }
-      })
-      .catch(() => {
-        // Reconnect / WebSocket updates recover automatically
-      });
+    const refreshState = () => {
+      void songRequestService
+        .getOverlayState()
+        .then((initial) => {
+          if (!cancelled) {
+            setOverlayState(initial);
+          }
+        })
+        .catch(() => {
+          // Keep last available overlay data while disconnected; reconnect handles recovery
+        });
+    };
+
+    refreshState();
 
     const unsub = subscribeSongRequestOverlay(id || type, type, (nextOverlay) => {
       setOverlayState(nextOverlay);
     });
 
+    const unsubStatus = onOverlayRealtimeStatusChange((status) => {
+      if (status === "connected") {
+        refreshState();
+      }
+    });
+
     return () => {
       cancelled = true;
+      unsubStatus();
       unsub();
     };
   }, [id, type]);
@@ -321,8 +337,16 @@ export function SongRequestOverlayPage({
     <div className="h-screen w-screen overflow-hidden bg-transparent">
       {type === "song-now-playing" ? (
         <SongNowPlayingRenderer overlay={overlayState} />
-      ) : (
+      ) : type === "song-queue" ? (
         <SongQueueRenderer overlay={overlayState} />
+      ) : (
+        <PlaylistRunningTextRenderer
+          playlist={overlayState?.playlist ?? []}
+          config={
+            overlayState?.overlayConfigs?.playlist ??
+            DEFAULT_SONG_PLAYLIST_OVERLAY_CONFIG
+          }
+        />
       )}
     </div>
   );

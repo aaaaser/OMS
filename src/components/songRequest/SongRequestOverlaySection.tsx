@@ -2,12 +2,15 @@ import { Check, Copy, ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { copyTextToClipboard } from "../overlays/OverlayUrlCard";
 import type {
+  SongLibraryItem,
   SongNowPlayingOverlayConfig,
+  SongPlaylistOverlayConfig,
   SongQueueOverlayConfig,
   SongRequestOverlayConfigs,
 } from "../../types/songRequest";
 import type { OverlayPosition } from "../../types/stream";
 import { getSongRequestOverlayUrl } from "../../utils/overlayUrl";
+import { PlaylistRunningTextSection } from "./PlaylistRunningTextSection";
 
 const POSITIONS: OverlayPosition[] = [
   "Top Left",
@@ -23,14 +26,17 @@ const POSITIONS: OverlayPosition[] = [
 
 interface SongRequestOverlaySectionProps {
   overlayConfigs: SongRequestOverlayConfigs;
+  playlist: SongLibraryItem[];
   onUpdateOverlays: (patch: {
     nowPlaying?: Partial<SongNowPlayingOverlayConfig>;
     queue?: Partial<SongQueueOverlayConfig>;
+    playlist?: Partial<SongPlaylistOverlayConfig>;
   }) => Promise<void>;
 }
 
 export function SongRequestOverlaySection({
   overlayConfigs,
+  playlist,
   onUpdateOverlays,
 }: SongRequestOverlaySectionProps) {
   const [copiedType, setCopiedType] = useState<string | null>(null);
@@ -322,6 +328,12 @@ export function SongRequestOverlaySection({
           )}
         </div>
       </div>
+
+      <PlaylistRunningTextSection
+        config={overlayConfigs.playlist}
+        playlist={playlist}
+        onSaveConfig={(patch) => onUpdateOverlays({ playlist: patch })}
+      />
     </section>
   );
 }

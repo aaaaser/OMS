@@ -402,7 +402,7 @@ class OverlayRealtimeClient {
 
   subscribeSongRequestOverlay(
     overlayId: string,
-    overlayType: "song-now-playing" | "song-queue",
+    overlayType: "song-now-playing" | "song-queue" | "song-playlist",
     onOverlayUpdate: SongRequestOverlayListener
   ): () => void {
     const normalizedId = overlayId.trim() || overlayType;
@@ -604,7 +604,7 @@ export const subscribeDashboardFeed = (handlers: {
 
 export const subscribeSongRequestOverlay = (
   overlayId: string,
-  overlayType: "song-now-playing" | "song-queue",
+  overlayType: "song-now-playing" | "song-queue" | "song-playlist",
   onOverlayUpdate: SongRequestOverlayListener
 ) =>
   overlayRealtime.subscribeSongRequestOverlay(
@@ -612,6 +612,9 @@ export const subscribeSongRequestOverlay = (
     overlayType,
     onOverlayUpdate
   );
+
+export const onOverlayRealtimeStatusChange = (listener: StatusListener) =>
+  overlayRealtime.onStatusChange(listener);
 
 export function useRealtimeStatus(): RealtimeConnectionStatus {
   const [status, setStatus] = useState<RealtimeConnectionStatus>(() =>

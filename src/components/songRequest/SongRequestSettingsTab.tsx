@@ -2,7 +2,9 @@ import { Loader2, RotateCcw, Save } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import {
   DEFAULT_SONG_REQUEST_SETTINGS,
+  type SongLibraryItem,
   type SongNowPlayingOverlayConfig,
+  type SongPlaylistOverlayConfig,
   type SongQueueOverlayConfig,
   type SongRequestOverlayConfigs,
   type SongRequestSettings,
@@ -13,17 +15,20 @@ import { SongRequestOverlaySection } from "./SongRequestOverlaySection";
 interface SongRequestSettingsTabProps {
   settings: SongRequestSettings;
   overlayConfigs: SongRequestOverlayConfigs;
+  playlist: SongLibraryItem[];
   storageInfo: SongRequestStorageInfo;
   onSaveSettings: (patch: Partial<SongRequestSettings>) => Promise<void>;
   onUpdateOverlays: (patch: {
     nowPlaying?: Partial<SongNowPlayingOverlayConfig>;
     queue?: Partial<SongQueueOverlayConfig>;
+    playlist?: Partial<SongPlaylistOverlayConfig>;
   }) => Promise<void>;
 }
 
 export function SongRequestSettingsTab({
   settings,
   overlayConfigs,
+  playlist,
   storageInfo,
   onSaveSettings,
   onUpdateOverlays,
@@ -276,6 +281,7 @@ export function SongRequestSettingsTab({
 
       <SongRequestOverlaySection
         overlayConfigs={overlayConfigs}
+        playlist={playlist}
         onUpdateOverlays={onUpdateOverlays}
       />
     </div>

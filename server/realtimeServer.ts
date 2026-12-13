@@ -277,8 +277,10 @@ export class RealtimeBroker {
         if (
           overlayType === "song-now-playing" ||
           overlayType === "song-queue" ||
+          overlayType === "song-playlist" ||
           overlayId === "song-now-playing" ||
-          overlayId === "song-queue"
+          overlayId === "song-queue" ||
+          overlayId === "song-playlist"
         ) {
           client.send(overlayPayload);
           break;
@@ -327,8 +329,10 @@ export class RealtimeBroker {
       this.latestSongRequestOverlay &&
       (overlayType === "song-now-playing" ||
         overlayType === "song-queue" ||
+        overlayType === "song-playlist" ||
         overlayId === "song-now-playing" ||
-        overlayId === "song-queue")
+        overlayId === "song-queue" ||
+        overlayId === "song-playlist")
     ) {
       this.sendJson(ws, {
         type: "song-request-overlay-update",

@@ -10,6 +10,7 @@ import {
   Music2,
   Pencil,
   Plus,
+  Radio,
   Search,
   Settings2,
   SlidersHorizontal,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { RequestQueueTab } from "../components/songRequest/RequestQueueTab";
+import { SongRequestOverlaySection } from "../components/songRequest/SongRequestOverlaySection";
 import { SongRequestSettingsTab } from "../components/songRequest/SongRequestSettingsTab";
 import { YouTubePlayerPanel } from "../components/songRequest/YouTubePlayerPanel";
 import { useStreamWorkspace } from "../context/StreamWorkspaceContext";
@@ -31,7 +33,7 @@ import type {
   SongRequestStateSnapshot,
 } from "../types/songRequest";
 
-type SongRequestTab = "library" | "queue" | "player" | "settings";
+type SongRequestTab = "library" | "queue" | "player" | "overlays" | "settings";
 
 export function SongRequestPage() {
   const { showToast } = useStreamWorkspace();
@@ -458,6 +460,7 @@ export function SongRequestPage() {
               { id: "library", label: "Song Library", icon: Music2 },
               { id: "queue", label: "Request Queue", icon: ListMusic },
               { id: "player", label: "Player", icon: Disc3 },
+              { id: "overlays", label: "Overlays", icon: Radio },
               { id: "settings", label: "Settings", icon: Settings2 },
             ] as const
           ).map((tab) => {
@@ -890,10 +893,17 @@ export function SongRequestPage() {
           onReorderQueue={handleReorderQueue}
           onClearHistory={handleClearHistory}
         />
+      ) : activeTab === "overlays" && snapshot ? (
+        <SongRequestOverlaySection
+          overlayConfigs={snapshot.overlayConfigs}
+          playlist={snapshot.playlist}
+          onUpdateOverlays={handleUpdateOverlays}
+        />
       ) : activeTab === "settings" && snapshot ? (
         <SongRequestSettingsTab
           settings={snapshot.settings}
           overlayConfigs={snapshot.overlayConfigs}
+          playlist={snapshot.playlist}
           storageInfo={snapshot.storageInfo}
           onSaveSettings={handleSaveSettings}
           onUpdateOverlays={handleUpdateOverlays}

@@ -114,3 +114,8 @@ export function getSongRequestOverlayUrl(
 ): string {
   return `${getOverlayBaseUrl()}/overlay/${type}`;
 }
+
+export function getSongPlaylistOverlayUrl(overlayId: string): string {
+  const cleanId = overlayId.trim() || "default";
+  return `${getOverlayBaseUrl()}/overlay/song-request/playlist/${encodeURIComponent(cleanId)}`;
+}

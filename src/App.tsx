@@ -91,6 +91,14 @@ export default function App() {
             path="/overlay/song-queue/:id"
             element={<SongRequestOverlayPage type="song-queue" />}
           />
+          <Route
+            path="/overlay/song-request/playlist"
+            element={<SongRequestOverlayPage type="song-playlist" />}
+          />
+          <Route
+            path="/overlay/song-request/playlist/:id"
+            element={<SongRequestOverlayPage type="song-playlist" />}
+          />
 
           {/* Main Dashboard Layout Routes */}
           <Route element={<AppLayout />}>

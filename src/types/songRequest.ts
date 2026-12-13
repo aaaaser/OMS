@@ -114,9 +114,46 @@ export interface SongQueueOverlayConfig {
   showPositionNumbers: boolean;
 }
 
+export type PlaylistScrollDirection = "up" | "down";
+
+export type PlaylistBackgroundMode =
+  | "transparent"
+  | "solid"
+  | "semi-transparent";
+
+export interface SongPlaylistOverlayConfig {
+  id: string;
+  enabled: boolean;
+  title: string;
+  direction: PlaylistScrollDirection;
+  speed: number; // px/sec (8 - 120)
+  fontSize: number; // px (10 - 42)
+  fontFamily: string;
+  textColor: string;
+  titleColor: string;
+  lineSpacing: number; // px gap (2 - 36)
+  backgroundMode: PlaylistBackgroundMode;
+  backgroundColor: string;
+  backgroundOpacity: number; // 0 - 100
+  showNumbers: boolean;
+  showArtist: boolean;
+  showThumbnail: boolean;
+  showSongCount: boolean;
+  showMusicIcon: boolean;
+  animationEnabled: boolean;
+  animationPaused: boolean;
+  maxSongs: number; // 1 - 200
+  width: number; // px (220 - 1200)
+  height: number; // px (160 - 1000)
+  position: OverlayPosition;
+  showEmptyState: boolean;
+  emptyMessage: string;
+}
+
 export interface SongRequestOverlayConfigs {
   nowPlaying: SongNowPlayingOverlayConfig;
   queue: SongQueueOverlayConfig;
+  playlist: SongPlaylistOverlayConfig;
 }
 
 export interface SongPlaylistFile {
@@ -201,6 +238,7 @@ export interface SongRequestStateSnapshot {
 export interface SongRequestOverlaySnapshot {
   nowPlaying: SongRequestQueueItem | null;
   queue: SongRequestQueueItem[];
+  playlist: SongLibraryItem[];
   playerStatus: PlayerRuntimeStatus;
   overlayConfigs: SongRequestOverlayConfigs;
   updatedAt: string;
@@ -251,7 +289,37 @@ export const DEFAULT_SONG_QUEUE_OVERLAY_CONFIG: SongQueueOverlayConfig = {
   showPositionNumbers: true,
 };
 
+export const DEFAULT_SONG_PLAYLIST_OVERLAY_CONFIG: SongPlaylistOverlayConfig = {
+  id: "song-playlist-main",
+  enabled: true,
+  title: "SONG LIST",
+  direction: "up",
+  speed: 28,
+  fontSize: 15,
+  fontFamily: "Plus Jakarta Sans",
+  textColor: "#FFFFFF",
+  titleColor: "#C4B5FD",
+  lineSpacing: 10,
+  backgroundMode: "transparent",
+  backgroundColor: "#090A0F",
+  backgroundOpacity: 82,
+  showNumbers: true,
+  showArtist: true,
+  showThumbnail: false,
+  showSongCount: true,
+  showMusicIcon: true,
+  animationEnabled: true,
+  animationPaused: false,
+  maxSongs: 50,
+  width: 420,
+  height: 360,
+  position: "Center Left",
+  showEmptyState: false,
+  emptyMessage: "Playlist Song Library masih kosong",
+};
+
 export const DEFAULT_SONG_REQUEST_OVERLAY_CONFIGS: SongRequestOverlayConfigs = {
   nowPlaying: DEFAULT_SONG_NOW_PLAYING_OVERLAY_CONFIG,
   queue: DEFAULT_SONG_QUEUE_OVERLAY_CONFIG,
+  playlist: DEFAULT_SONG_PLAYLIST_OVERLAY_CONFIG,
 };

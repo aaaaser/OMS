@@ -1,14 +1,19 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
   DEFAULT_SONG_NOW_PLAYING_OVERLAY_CONFIG,
+  DEFAULT_SONG_PLAYLIST_OVERLAY_CONFIG,
   DEFAULT_SONG_QUEUE_OVERLAY_CONFIG,
   DEFAULT_SONG_REQUEST_SETTINGS,
   SONG_REQUEST_SCHEMA_VERSION,
+  type PlaylistBackgroundMode,
+  type PlaylistScrollDirection,
   type SongHistoryFile,
   type SongLibraryItem,
   type SongNowPlayingOverlayConfig,
   type SongPlaylistFile,
+  type SongPlaylistOverlayConfig,
   type SongQueueFile,
   type SongQueueOverlayConfig,
   type SongRequestHistoryItem,
@@ -203,6 +208,84 @@ export function sanitizeQueueOverlayConfig(
       typeof input.showPositionNumbers === "boolean"
         ? input.showPositionNumbers
         : d.showPositionNumbers,
+  };
+}
+
+function createPlaylistOverlayId(): string {
+  return crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+}
+
+export function sanitizePlaylistOverlayConfig(
+  raw: unknown,
+  fallbackId?: string
+): SongPlaylistOverlayConfig {
+  const input = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const d = DEFAULT_SONG_PLAYLIST_OVERLAY_CONFIG;
+  const rawId = typeof input.id === "string" ? input.id.trim() : "";
+  const validId =
+    /^[a-zA-Z0-9_-]{4,40}$/.test(rawId) && rawId !== d.id
+      ? rawId
+      : fallbackId && /^[a-zA-Z0-9_-]{4,40}$/.test(fallbackId)
+        ? fallbackId
+        : rawId === d.id
+          ? createPlaylistOverlayId()
+          : createPlaylistOverlayId();
+
+  const direction: PlaylistScrollDirection =
+    input.direction === "down" ? "down" : "up";
+
+  const backgroundMode: PlaylistBackgroundMode =
+    input.backgroundMode === "solid" || input.backgroundMode === "semi-transparent"
+      ? input.backgroundMode
+      : "transparent";
+
+  return {
+    id: validId,
+    enabled: typeof input.enabled === "boolean" ? input.enabled : d.enabled,
+    title: sanitizeNonEmptyText(input.title, d.title, 80),
+    direction,
+    speed: clampInt(input.speed, 8, 120, d.speed),
+    fontSize: clampInt(input.fontSize, 10, 42, d.fontSize),
+    fontFamily: sanitizeNonEmptyText(input.fontFamily, d.fontFamily, 60),
+    textColor: sanitizeColor(input.textColor, d.textColor),
+    titleColor: sanitizeColor(input.titleColor, d.titleColor),
+    lineSpacing: clampInt(input.lineSpacing, 2, 36, d.lineSpacing),
+    backgroundMode,
+    backgroundColor: sanitizeColor(input.backgroundColor, d.backgroundColor),
+    backgroundOpacity: clampInt(input.backgroundOpacity, 0, 100, d.backgroundOpacity),
+    showNumbers:
+      typeof input.showNumbers === "boolean" ? input.showNumbers : d.showNumbers,
+    showArtist:
+      typeof input.showArtist === "boolean" ? input.showArtist : d.showArtist,
+    showThumbnail:
+      typeof input.showThumbnail === "boolean"
+        ? input.showThumbnail
+        : d.showThumbnail,
+    showSongCount:
+      typeof input.showSongCount === "boolean"
+        ? input.showSongCount
+        : d.showSongCount,
+    showMusicIcon:
+      typeof input.showMusicIcon === "boolean"
+        ? input.showMusicIcon
+        : d.showMusicIcon,
+    animationEnabled:
+      typeof input.animationEnabled === "boolean"
+        ? input.animationEnabled
+        : d.animationEnabled,
+    animationPaused:
+      typeof input.animationPaused === "boolean"
+        ? input.animationPaused
+        : d.animationPaused,
+    maxSongs: clampInt(input.maxSongs, 1, 200, d.maxSongs),
+    width: clampInt(input.width, 220, 1200, d.width),
+    height: clampInt(input.height, 160, 1000, d.height),
+    position: sanitizePosition(input.position, d.position),
+    showEmptyState:
+      typeof input.showEmptyState === "boolean"
+        ? input.showEmptyState
+        : d.showEmptyState,
+    emptyMessage: sanitizeNonEmptyText(input.emptyMessage, d.emptyMessage, 120),
   };
 }
 
@@ -446,6 +529,7 @@ export class OmsSongRequestStore {
       overlayConfigs: {
         nowPlaying: { ...DEFAULT_SONG_NOW_PLAYING_OVERLAY_CONFIG },
         queue: { ...DEFAULT_SONG_QUEUE_OVERLAY_CONFIG },
+        playlist: sanitizePlaylistOverlayConfig({}),
       },
     };
   }
@@ -540,6 +624,7 @@ export class OmsSongRequestStore {
       overlayConfigs: {
         nowPlaying: sanitizeNowPlayingOverlayConfig(overlayInput.nowPlaying),
         queue: sanitizeQueueOverlayConfig(overlayInput.queue),
+        playlist: sanitizePlaylistOverlayConfig(overlayInput.playlist),
       },
     };
   }
@@ -731,6 +816,7 @@ export class OmsSongRequestStore {
     return {
       nowPlaying: { ...this.settingsFile.overlayConfigs.nowPlaying },
       queue: { ...this.settingsFile.overlayConfigs.queue },
+      playlist: { ...this.settingsFile.overlayConfigs.playlist },
     };
   }
 
@@ -738,6 +824,7 @@ export class OmsSongRequestStore {
     patch: Partial<{
       nowPlaying: Partial<SongNowPlayingOverlayConfig>;
       queue: Partial<SongQueueOverlayConfig>;
+      playlist: Partial<SongPlaylistOverlayConfig>;
     }>
   ): SongRequestOverlayConfigs {
     const nextNowPlaying = patch.nowPlaying
@@ -754,6 +841,18 @@ export class OmsSongRequestStore {
         })
       : this.settingsFile.overlayConfigs.queue;
 
+    const existingPlaylistId = this.settingsFile.overlayConfigs.playlist?.id;
+    const nextPlaylist = patch.playlist
+      ? sanitizePlaylistOverlayConfig(
+          {
+            ...this.settingsFile.overlayConfigs.playlist,
+            ...patch.playlist,
+            id: existingPlaylistId,
+          },
+          existingPlaylistId
+        )
+      : this.settingsFile.overlayConfigs.playlist;
+
     this.settingsFile = {
       ...this.settingsFile,
       version: SONG_REQUEST_SCHEMA_VERSION,
@@ -761,6 +860,7 @@ export class OmsSongRequestStore {
       overlayConfigs: {
         nowPlaying: nextNowPlaying,
         queue: nextQueue,
+        playlist: nextPlaylist,
       },
     };
     this.writeFileAtomic(this.settingsPath, this.settingsFile);

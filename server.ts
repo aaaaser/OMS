@@ -1045,6 +1045,9 @@ async function startServer() {
         ...(body.queue && typeof body.queue === "object"
           ? { queue: body.queue as Record<string, unknown> }
           : {}),
+        ...(body.playlist && typeof body.playlist === "object"
+          ? { playlist: body.playlist as Record<string, unknown> }
+          : {}),
       });
       res.json({ overlayConfigs, snapshot: songRequestManager.getSnapshot() });
     } catch (err) {

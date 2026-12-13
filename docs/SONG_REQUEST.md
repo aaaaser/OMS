@@ -1,6 +1,6 @@
 # Song Request System — Oh My Stream (OMS)
 
-Fitur **Song Request** memungkinkan host mengelola playlist lagu pribadi berbasis URL YouTube dan menerima permintaan lagu secara real-time dari komentar penonton TikTok LIVE, lengkap dengan YouTube IFrame Player terintegrasi dan dua Browser Source overlay transparan untuk TikTok LIVE Studio / OBS.
+Fitur **Song Request** memungkinkan host mengelola playlist lagu pribadi berbasis URL YouTube dan menerima permintaan lagu secara real-time dari komentar penonton TikTok LIVE, lengkap dengan YouTube IFrame Player terintegrasi dan tiga Browser Source overlay transparan untuk TikTok LIVE Studio / OBS.
 
 ---
 
@@ -31,12 +31,13 @@ Fitur **Song Request** memungkinkan host mengelola playlist lagu pribadi berbasi
   - Jika browser memblokir autoplay bersuara, OMS menampilkan tombol intervensi satu klik **Putar Sekarang**.
 
 ### D. Browser Source Overlay (OBS / TikTok LIVE Studio)
-1. Buka tab **Pengaturan** → bagian **Browser Source Overlay**.
-2. Salin dua URL terpisah:
+1. Buka tab **Overlays** atau **Settings** di halaman **Song Request**.
+2. Salin tiga URL terpisah sesuai kebutuhan:
    - **Now Playing Overlay**: `http://oms.local:3000/overlay/song-now-playing`
    - **Request Queue Overlay**: `http://oms.local:3000/overlay/song-queue`
-3. Tambahkan keduanya sebagai **Link / Browser Source** di TikTok LIVE Studio atau OBS.
-4. Kedua overlay berlatar transparan dan **tidak menampilkan dummy data** saat kosong (kecuali opsi *Tampilkan pesan saat kosong* diaktifkan).
+   - **Playlist Running Text Overlay**: `http://oms.local:3000/overlay/song-request/playlist/<id>` (daftar vertikal berjalan dari seluruh Song Library)
+3. Tambahkan sebagai **Link / Browser Source** di TikTok LIVE Studio atau OBS.
+4. Ketiga overlay berlatar transparan secara default, tersinkron real-time melalui WebSocket `/ws` saat playlist/antrean berubah, dan **tidak menampilkan dummy data** saat kosong (kecuali opsi *Tampilkan pesan saat kosong* diaktifkan).
 
 ---
 
@@ -66,7 +67,7 @@ OMS **tidak menggunakan database SQL maupun NoSQL**. Seluruh data Song Request d
 ### File JSON yang Dikelola `OmsSongRequestStore`
 1. `playlist.json` — Daftar lagu Song Library host.
 2. `queue.json` — Lagu yang sedang aktif (`currentSong`) dan antrean (`items`).
-3. `settings.json` — Pengaturan Song Request + konfigurasi visual `nowPlaying` & `queue` overlay.
+3. `settings.json` — Pengaturan Song Request + konfigurasi visual `nowPlaying`, `queue`, dan `playlist` overlay.
 4. `history.json` — Riwayat permintaan lagu (`Completed`, `Skipped`, `Rejected`).
 5. `backups/` — Cadangan `.bak` dan karantina file JSON korup (`*.corrupt-<timestamp>.json`) jika file rusak.
 
@@ -88,4 +89,4 @@ Setiap penulisan dilakukan secara **atomik** (`.tmp` → rename) dengan cadangan
   - `GET /api/song-request/overlay-state` — Snapshot khusus Browser Source overlay.
 - **WebSocket (`/ws`)**:
   - Dashboard (`/song-request`) berlangganan `song-request-state`.
-  - Overlay (`/overlay/song-now-playing` dan `/overlay/song-queue`) berlangganan `song-request-overlay-update`.
+  - Overlay (`/overlay/song-now-playing`, `/overlay/song-queue`, dan `/overlay/song-request/playlist/:id`) berlangganan `song-request-overlay-update`.
