@@ -1,8 +1,15 @@
 node_modules/
+website/node_modules/
 build/
 dist/
+dist-server/
+website/dist/
+release/
+logs/
+.oms-user-data/
 coverage/
 .DS_Store
 *.log
 .env*
 !.env.example
+

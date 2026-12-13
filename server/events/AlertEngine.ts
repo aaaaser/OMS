@@ -11,18 +11,33 @@ const ALERT_EVENT_TYPES: OMSEventType[] = [
   "subscribe",
 ];
 
+export interface RegisterAlertEngineOptions {
+  shouldSuppressComment?: (event: OMSEvent) => boolean;
+}
+
 /**
  * Connects OMSEventBus events to type-matched / targeted Individual Overlay WebSocket channels.
  * Registered once at server startup so TikTok reconnects never duplicate alert handlers.
  */
 export function registerAlertEngine(
   eventBus: OMSEventBus,
-  broker: RealtimeBroker
+  broker: RealtimeBroker,
+  options?: RegisterAlertEngineOptions
 ): () => void {
   const unsubscribers: Array<() => void> = [];
 
   for (const eventType of ALERT_EVENT_TYPES) {
     const unsub = eventBus.on<OMSEvent>(eventType, (event) => {
+      if (
+        event.type === "comment" &&
+        options?.shouldSuppressComment?.(event)
+      ) {
+        console.log(
+          `[SONG REQUEST] Suppressed command comment from @${event.username} before Comment Alert overlay`
+        );
+        return;
+      }
+
       console.log(
         `[EVENT BUS] Received ${event.type} (${event.id}, source=${event.source})`
       );

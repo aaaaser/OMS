@@ -74,6 +74,10 @@ const ROUTE_META: Record<string, { title: string; subtitle: string }> = {
     title: "Events",
     subtitle: "Monitor and filter incoming stream interactions",
   },
+  "/song-request": {
+    title: "Song Request",
+    subtitle: "Manage YouTube playlist, TikTok LIVE requests, and playback",
+  },
   "/preview": {
     title: "Preview",
     subtitle: "Test overlay layouts and trigger sample alerts",

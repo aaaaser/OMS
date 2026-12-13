@@ -9,6 +9,8 @@ export interface OmsUserDataPaths {
   backupsDir: string;
   stylesDir: string;
   configDir: string;
+  songRequestDir: string;
+  songRequestBackupsDir: string;
   isExternalToAppRoot: boolean;
 }
 
@@ -72,6 +74,8 @@ export function resolveOmsUserDataPaths(appRoot: string): OmsUserDataPaths {
   const backupsDir = path.join(workspaceDir, "backups");
   const stylesDir = path.join(userDataDir, "styles");
   const configDir = path.join(userDataDir, "config");
+  const songRequestDir = path.join(userDataDir, "data", "song-request");
+  const songRequestBackupsDir = path.join(songRequestDir, "backups");
 
   for (const dir of [
     userDataDir,
@@ -80,6 +84,8 @@ export function resolveOmsUserDataPaths(appRoot: string): OmsUserDataPaths {
     backupsDir,
     stylesDir,
     configDir,
+    songRequestDir,
+    songRequestBackupsDir,
   ]) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -97,6 +103,8 @@ export function resolveOmsUserDataPaths(appRoot: string): OmsUserDataPaths {
     backupsDir,
     stylesDir,
     configDir,
+    songRequestDir,
+    songRequestBackupsDir,
     isExternalToAppRoot,
   };
 }

@@ -17,6 +17,10 @@ import {
   isAllowedLocalOrigin,
   RealtimeBroker,
 } from "./server/realtimeServer.ts";
+import {
+  SongRequestError,
+  SongRequestManager,
+} from "./server/songRequest/SongRequestManager.ts";
 import { OmsWorkspaceStore } from "./server/storage/workspaceStore.ts";
 import { OmsStyleManager } from "./server/styles/styleManager.ts";
 import { TikTokLiveService } from "./server/tiktok/TikTokConnector.ts";
@@ -34,6 +38,7 @@ import {
   type VirtualHostHandle,
 } from "./server/vhost/virtualHostServer.ts";
 import type {
+  OMSCommentEvent,
   OMSEvent,
   OMSEventType,
   OMSGiftEvent,
@@ -106,6 +111,11 @@ async function startServer() {
   );
   styleManager.ensureDirectories();
 
+  const songRequestManager = new SongRequestManager(appRoot);
+  logger.info(
+    `[SONG REQUEST] Local JSON storage ready at: ${songRequestManager.store.songRequestDir}`
+  );
+
   const extraAllowedOrigins = process.env.APP_URL ? [process.env.APP_URL] : [];
   const runtimeFilePath = path.join(appRoot, "logs", "oms.runtime.json");
 
@@ -176,15 +186,59 @@ async function startServer() {
   }
 
   // Register AlertEngine once so TikTok LIVE & test events flow to matching WebSocket overlays
-  const unsubAlertEngine = registerAlertEngine(omsEventBus, broker);
+  // Song Request chat commands (!sr ...) are suppressed from regular Comment Alert overlays
+  const unsubAlertEngine = registerAlertEngine(omsEventBus, broker, {
+    shouldSuppressComment: (event) =>
+      event.type === "comment" &&
+      songRequestManager.isSongRequestCommand(event.comment),
+  });
+
+  broker.seedSongRequestState(
+    songRequestManager.getSnapshot(),
+    songRequestManager.getOverlaySnapshot(),
+    false
+  );
+  const unsubSongRequestBroadcast = songRequestManager.subscribe((snapshot) => {
+    broker.seedSongRequestState(
+      snapshot,
+      songRequestManager.getOverlaySnapshot(),
+      true
+    );
+  });
+
+  const unsubSongRequestComments = omsEventBus.on<OMSCommentEvent>(
+    "comment",
+    (event) => {
+      if (event.type !== "comment") return;
+      if (!songRequestManager.isSongRequestCommand(event.comment)) return;
+      const result = songRequestManager.handleLiveCommentCommand(event);
+      if (result.accepted && result.item) {
+        logger.info(
+          `[SONG REQUEST] Queued "${result.item.title}" requested by @${result.item.requesterUsername}`
+        );
+      } else if (result.reason) {
+        logger.info(
+          `[SONG REQUEST] Rejected command from @${event.username}: ${result.reason}`
+        );
+      }
+    }
+  );
 
   const tikTokService = new TikTokLiveService(omsEventBus, tikTokEnabled);
   const recentGiftEvents: OMSGiftEvent[] = [];
   let boundPort = config.port;
   let vhostHandle: VirtualHostHandle | null = null;
+  let previousTikTokStatus = tikTokService.getStatus();
 
   tikTokService.onStatusChange((state) => {
     broker.broadcastTikTokStatus(state);
+    if (
+      (previousTikTokStatus === "LIVE" || previousTikTokStatus === "Connected") &&
+      state.status === "Offline"
+    ) {
+      songRequestManager.handleStreamEnded();
+    }
+    previousTikTokStatus = state.status;
   });
 
   const unsubGiftLog = omsEventBus.on<OMSGiftEvent>("gift", (event) => {
@@ -686,6 +740,318 @@ async function startServer() {
     });
   });
 
+  // Song Request System Routes (Local JSON storage, YouTube oEmbed + IFrame)
+  const handleSongRequestError = (res: express.Response, err: unknown) => {
+    if (err instanceof SongRequestError) {
+      res.status(err.statusCode).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({
+      error:
+        err instanceof Error
+          ? err.message
+          : "Terjadi kesalahan pada sistem Song Request.",
+    });
+  };
+
+  app.get("/api/song-request", (_req, res) => {
+    res.json(songRequestManager.getSnapshot());
+  });
+
+  app.post("/api/song-request/playlist/resolve", async (req, res) => {
+    try {
+      const youtubeUrl =
+        req.body && typeof req.body.youtubeUrl === "string"
+          ? req.body.youtubeUrl
+          : "";
+      const preview = await songRequestManager.resolveYouTubeUrlPreview(youtubeUrl);
+      res.json({ preview });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.post("/api/song-request/playlist", async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const song = await songRequestManager.addSongToPlaylist({
+        youtubeUrl: typeof body.youtubeUrl === "string" ? body.youtubeUrl : "",
+        title: typeof body.title === "string" ? body.title : undefined,
+        channel: typeof body.channel === "string" ? body.channel : undefined,
+        durationSeconds:
+          typeof body.durationSeconds === "number" ? body.durationSeconds : undefined,
+      });
+      logger.info(`[SONG REQUEST] Added playlist song: "${song.title}" (${song.videoId})`);
+      res.status(201).json({
+        song,
+        snapshot: songRequestManager.getSnapshot(),
+      });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.put("/api/song-request/playlist/reorder", (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const orderedIds = Array.isArray(body.orderedIds)
+        ? body.orderedIds.filter((id): id is string => typeof id === "string")
+        : [];
+      songRequestManager.reorderPlaylist(orderedIds);
+      res.json({ snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.patch("/api/song-request/playlist/:id", (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const song = songRequestManager.updatePlaylistSong(req.params.id, {
+        title: typeof body.title === "string" ? body.title : undefined,
+        channel: typeof body.channel === "string" ? body.channel : undefined,
+      });
+      res.json({ song, snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.delete("/api/song-request/playlist/:id", (req, res) => {
+    try {
+      songRequestManager.deletePlaylistSong(req.params.id);
+      res.json({ deleted: true, snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.post("/api/song-request/queue", (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const songId = typeof body.songId === "string" ? body.songId.trim() : "";
+      const requester =
+        typeof body.requesterUsername === "string" && body.requesterUsername.trim()
+          ? body.requesterUsername
+          : "Host";
+      const item = songRequestManager.enqueueLibrarySong(songId, requester, "host");
+      res.status(201).json({ item, snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.post("/api/song-request/queue/play-next", (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const requestId =
+        typeof body.requestId === "string" && body.requestId.trim()
+          ? body.requestId.trim()
+          : undefined;
+      const current = songRequestManager.playNext(requestId);
+      res.json({ currentSong: current, snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.put("/api/song-request/queue/reorder", (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const orderedIds = Array.isArray(body.orderedIds)
+        ? body.orderedIds.filter((id): id is string => typeof id === "string")
+        : [];
+      songRequestManager.reorderQueue(orderedIds);
+      res.json({ snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.post("/api/song-request/queue/clear", (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      songRequestManager.clearQueue({
+        includeCurrent: body.includeCurrent === true,
+      });
+      res.json({ snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.post("/api/song-request/queue/:requestId/approve", (req, res) => {
+    try {
+      const item = songRequestManager.approveRequest(req.params.requestId);
+      res.json({ item, snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.post("/api/song-request/queue/:requestId/skip", (req, res) => {
+    try {
+      songRequestManager.skipRequest(req.params.requestId);
+      res.json({ snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.post("/api/song-request/queue/:requestId/reject", (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const reason =
+        typeof body.reason === "string" && body.reason.trim()
+          ? body.reason.trim()
+          : undefined;
+      songRequestManager.rejectRequest(req.params.requestId, reason);
+      res.json({ snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.delete("/api/song-request/queue/:requestId", (req, res) => {
+    try {
+      songRequestManager.removeQueueItem(req.params.requestId);
+      res.json({ deleted: true, snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.delete("/api/song-request/history", (_req, res) => {
+    try {
+      songRequestManager.clearHistory();
+      res.json({ cleared: true, snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.put("/api/song-request/settings", (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const settings = songRequestManager.updateSettings(body);
+      res.json({ settings, snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.delete("/api/song-request/unmatched/:id", (req, res) => {
+    try {
+      songRequestManager.dismissUnmatchedRequest(req.params.id);
+      res.json({ snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.post("/api/song-request/test-command", (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const username =
+        typeof body.username === "string" && body.username.trim()
+          ? body.username.trim().slice(0, 40)
+          : "TestViewer";
+      const comment =
+        typeof body.comment === "string" ? body.comment.trim().slice(0, 240) : "";
+      if (!comment) {
+        res.status(400).json({ error: "Komentar uji tidak boleh kosong." });
+        return;
+      }
+      const event = normalizeCommentEvent(
+        { uniqueId: username, comment },
+        "test"
+      );
+      if (!event) {
+        res.status(400).json({ error: "Komentar uji tidak valid." });
+        return;
+      }
+      omsEventBus.emit(event);
+      res.json({
+        event,
+        snapshot: songRequestManager.getSnapshot(),
+      });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.post("/api/song-request/player/state", (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const playerState = songRequestManager.reportPlayerState({
+        requestId:
+          typeof body.requestId === "string" ? body.requestId : undefined,
+        status:
+          typeof body.status === "string"
+            ? (body.status as Parameters<
+                typeof songRequestManager.reportPlayerState
+              >[0]["status"])
+            : "idle",
+        currentSeconds:
+          typeof body.currentSeconds === "number" ? body.currentSeconds : undefined,
+        durationSeconds:
+          typeof body.durationSeconds === "number"
+            ? body.durationSeconds
+            : undefined,
+        volume: typeof body.volume === "number" ? body.volume : undefined,
+        errorMessage:
+          typeof body.errorMessage === "string" ? body.errorMessage : null,
+      });
+      res.json({ playerState, snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.post("/api/song-request/player/ended", (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const requestId =
+        typeof body.requestId === "string" && body.requestId.trim()
+          ? body.requestId.trim()
+          : undefined;
+      const currentSong = songRequestManager.handleTrackEnded(requestId);
+      res.json({ currentSong, snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.post("/api/song-request/player/previous", (_req, res) => {
+    try {
+      const currentSong = songRequestManager.playPrevious();
+      res.json({ currentSong, snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
+  app.get("/api/song-request/overlay-state", (_req, res) => {
+    res.json(songRequestManager.getOverlaySnapshot());
+  });
+
+  app.put("/api/song-request/overlays", (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const overlayConfigs = songRequestManager.updateOverlayConfigs({
+        ...(body.nowPlaying && typeof body.nowPlaying === "object"
+          ? { nowPlaying: body.nowPlaying as Record<string, unknown> }
+          : {}),
+        ...(body.queue && typeof body.queue === "object"
+          ? { queue: body.queue as Record<string, unknown> }
+          : {}),
+      });
+      res.json({ overlayConfigs, snapshot: songRequestManager.getSnapshot() });
+    } catch (err) {
+      handleSongRequestError(res, err);
+    }
+  });
+
   // Prevent unmatched API routes from falling back to index.html
   app.all("/api/*", (_req, res) => {
     res.status(404).json({ error: "API endpoint not found." });
@@ -696,6 +1062,10 @@ async function startServer() {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
+        allowedHosts:
+          config.isCloudRuntime || extraAllowedOrigins.length > 0
+            ? (true as const)
+            : ["oms.local", "oms.localhost", "localhost", "127.0.0.1"],
         hmr: process.env.DISABLE_HMR !== "true" ? { server: httpServer } : false,
       },
       appType: "spa",
@@ -732,6 +1102,8 @@ async function startServer() {
         `[Oh My Stream] Failed to start local virtual host ${config.virtualHost.hostname}:${config.virtualHost.port}: ${reason}`
       );
       unsubAlertEngine();
+      unsubSongRequestComments();
+      unsubSongRequestBroadcast();
       unsubGiftLog();
       broker.closeAllClients();
       await tikTokService.disconnect().catch(() => {});
@@ -794,6 +1166,8 @@ async function startServer() {
 
     try {
       unsubAlertEngine();
+      unsubSongRequestComments();
+      unsubSongRequestBroadcast();
       unsubGiftLog();
       broker.closeAllClients();
       await tikTokService.disconnect().catch(() => {});

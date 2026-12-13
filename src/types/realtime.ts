@@ -1,4 +1,8 @@
 import type {
+  SongRequestOverlaySnapshot,
+  SongRequestStateSnapshot,
+} from "./songRequest";
+import type {
   OMSEvent,
   OMSEventType,
   OMSGiftEvent,
@@ -74,6 +78,16 @@ export type DashboardTikTokStatusMessage = {
   state: TikTokConnectionState;
 };
 
+export type SongRequestStateMessage = {
+  type: "song-request-state";
+  snapshot: SongRequestStateSnapshot;
+};
+
+export type SongRequestOverlayUpdateMessage = {
+  type: "song-request-overlay-update";
+  overlay: SongRequestOverlaySnapshot;
+};
+
 export type RealtimeClientMessage =
   | OverlaySubscribeMessage
   | OverlayUnsubscribeMessage
@@ -88,4 +102,6 @@ export type RealtimeServerMessage =
   | OverlayAlertEventMessage
   | FutureOverlayEventMessage
   | DashboardOmsEventMessage
-  | DashboardTikTokStatusMessage;
+  | DashboardTikTokStatusMessage
+  | SongRequestStateMessage
+  | SongRequestOverlayUpdateMessage;

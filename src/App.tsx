@@ -16,6 +16,8 @@ import { RunningTextPage } from "./pages/overlays/RunningTextPage";
 import { VerticalTextCarouselPage } from "./pages/overlays/VerticalTextCarouselPage";
 import { PreviewPage } from "./pages/PreviewPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { SongRequestOverlayPage } from "./pages/SongRequestOverlayPage";
+import { SongRequestPage } from "./pages/SongRequestPage";
 import { StylesPage } from "./pages/StylesPage";
 import { UnifiedOverlayPage } from "./pages/UnifiedOverlayPage";
 
@@ -73,6 +75,22 @@ export default function App() {
             path="/overlay/vertical-carousel/:id"
             element={<OverlayRendererPage type="vertical-text-carousel" />}
           />
+          <Route
+            path="/overlay/song-now-playing"
+            element={<SongRequestOverlayPage type="song-now-playing" />}
+          />
+          <Route
+            path="/overlay/song-now-playing/:id"
+            element={<SongRequestOverlayPage type="song-now-playing" />}
+          />
+          <Route
+            path="/overlay/song-queue"
+            element={<SongRequestOverlayPage type="song-queue" />}
+          />
+          <Route
+            path="/overlay/song-queue/:id"
+            element={<SongRequestOverlayPage type="song-queue" />}
+          />
 
           {/* Main Dashboard Layout Routes */}
           <Route element={<AppLayout />}>
@@ -125,6 +143,7 @@ export default function App() {
 
             <Route path="/styles" element={<StylesPage />} />
             <Route path="/events" element={<EventsPage />} />
+            <Route path="/song-request" element={<SongRequestPage />} />
             <Route path="/preview" element={<PreviewPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

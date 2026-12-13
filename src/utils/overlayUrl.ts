@@ -108,3 +108,9 @@ export function getOverlayEditorPath(
   }
   return basePath;
 }
+
+export function getSongRequestOverlayUrl(
+  type: "song-now-playing" | "song-queue"
+): string {
+  return `${getOverlayBaseUrl()}/overlay/${type}`;
+}

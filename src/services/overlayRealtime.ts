@@ -6,6 +6,10 @@ import type {
   RealtimeServerMessage,
 } from "../types/realtime";
 
+import type {
+  SongRequestOverlaySnapshot,
+  SongRequestStateSnapshot,
+} from "../types/songRequest";
 import type { OMSEvent, OMSGiftEvent, TikTokConnectionState } from "../types/tiktok";
 
 type UpdateListener = (message: OverlayConfigUpdateMessage) => void;
@@ -13,6 +17,8 @@ type AlertEventListener = (event: OMSEvent) => void;
 type StatusListener = (status: RealtimeConnectionStatus) => void;
 type DashboardEventListener = (event: OMSGiftEvent) => void;
 type TikTokStatusListener = (state: TikTokConnectionState) => void;
+type SongRequestStateListener = (snapshot: SongRequestStateSnapshot) => void;
+type SongRequestOverlayListener = (overlay: SongRequestOverlaySnapshot) => void;
 
 export type SubscribeOverlayOptions = {
   overlayType?: string;
@@ -98,6 +104,8 @@ class OverlayRealtimeClient {
   private overlayTypes = new Map<string, string>();
   private dashboardEventListeners = new Set<DashboardEventListener>();
   private tikTokStatusListeners = new Set<TikTokStatusListener>();
+  private songRequestStateListeners = new Set<SongRequestStateListener>();
+  private songRequestOverlayListeners = new Map<string, Set<SongRequestOverlayListener>>();
   private statusListeners = new Set<StatusListener>();
   private debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private pendingQueuedMessages = new Map<string, OverlayConfigUpdateMessage>();
@@ -247,6 +255,22 @@ class OverlayRealtimeClient {
         for (const listener of this.tikTokStatusListeners) {
           listener(parsed.state);
         }
+        return;
+      }
+
+      if (parsed.type === "song-request-state" && parsed.snapshot) {
+        for (const listener of this.songRequestStateListeners) {
+          listener(parsed.snapshot);
+        }
+        return;
+      }
+
+      if (parsed.type === "song-request-overlay-update" && parsed.overlay) {
+        for (const listeners of this.songRequestOverlayListeners.values()) {
+          for (const listener of listeners) {
+            listener(parsed.overlay);
+          }
+        }
       }
     };
 
@@ -376,15 +400,52 @@ class OverlayRealtimeClient {
     };
   }
 
+  subscribeSongRequestOverlay(
+    overlayId: string,
+    overlayType: "song-now-playing" | "song-queue",
+    onOverlayUpdate: SongRequestOverlayListener
+  ): () => void {
+    const normalizedId = overlayId.trim() || overlayType;
+    let listeners = this.songRequestOverlayListeners.get(normalizedId);
+    if (!listeners) {
+      listeners = new Set();
+      this.songRequestOverlayListeners.set(normalizedId, listeners);
+    }
+    listeners.add(onOverlayUpdate);
+
+    const unsubChannel = this.subscribeOverlay(
+      normalizedId,
+      () => {
+        // Channel membership keeps socket open and delivers song-request-overlay-update
+      },
+      { overlayType }
+    );
+
+    return () => {
+      const set = this.songRequestOverlayListeners.get(normalizedId);
+      if (set) {
+        set.delete(onOverlayUpdate);
+        if (set.size === 0) {
+          this.songRequestOverlayListeners.delete(normalizedId);
+        }
+      }
+      unsubChannel();
+    };
+  }
+
   subscribeDashboardFeed(handlers: {
     onGiftEvent?: DashboardEventListener;
     onTikTokStatus?: TikTokStatusListener;
+    onSongRequestState?: SongRequestStateListener;
   }): () => void {
     if (handlers.onGiftEvent) {
       this.dashboardEventListeners.add(handlers.onGiftEvent);
     }
     if (handlers.onTikTokStatus) {
       this.tikTokStatusListeners.add(handlers.onTikTokStatus);
+    }
+    if (handlers.onSongRequestState) {
+      this.songRequestStateListeners.add(handlers.onSongRequestState);
     }
 
     const wasSubscribed = this.dashboardSubscribed;
@@ -402,10 +463,14 @@ class OverlayRealtimeClient {
       if (handlers.onTikTokStatus) {
         this.tikTokStatusListeners.delete(handlers.onTikTokStatus);
       }
+      if (handlers.onSongRequestState) {
+        this.songRequestStateListeners.delete(handlers.onSongRequestState);
+      }
 
       if (
         this.dashboardEventListeners.size === 0 &&
-        this.tikTokStatusListeners.size === 0
+        this.tikTokStatusListeners.size === 0 &&
+        this.songRequestStateListeners.size === 0
       ) {
         this.dashboardSubscribed = false;
         if (this.ws?.readyState === WebSocket.OPEN) {
@@ -534,7 +599,19 @@ export const disconnectOverlayRealtime = () =>
 export const subscribeDashboardFeed = (handlers: {
   onGiftEvent?: DashboardEventListener;
   onTikTokStatus?: TikTokStatusListener;
+  onSongRequestState?: SongRequestStateListener;
 }) => overlayRealtime.subscribeDashboardFeed(handlers);
+
+export const subscribeSongRequestOverlay = (
+  overlayId: string,
+  overlayType: "song-now-playing" | "song-queue",
+  onOverlayUpdate: SongRequestOverlayListener
+) =>
+  overlayRealtime.subscribeSongRequestOverlay(
+    overlayId,
+    overlayType,
+    onOverlayUpdate
+  );
 
 export function useRealtimeStatus(): RealtimeConnectionStatus {
   const [status, setStatus] = useState<RealtimeConnectionStatus>(() =>

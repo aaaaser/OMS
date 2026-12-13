@@ -7,6 +7,10 @@ import type {
   RealtimeServerMessage,
 } from "../src/types/realtime.ts";
 import type {
+  SongRequestOverlaySnapshot,
+  SongRequestStateSnapshot,
+} from "../src/types/songRequest.ts";
+import type {
   OMSEvent,
   OMSGiftEvent,
   TikTokConnectionState,
@@ -23,6 +27,8 @@ export class RealtimeBroker {
   private dashboardClients = new Set<WebSocket>();
   private latestConfigs = new Map<string, OverlayConfigUpdateMessage>();
   private latestTikTokState: TikTokConnectionState | null = null;
+  private latestSongRequestState: SongRequestStateSnapshot | null = null;
+  private latestSongRequestOverlay: SongRequestOverlaySnapshot | null = null;
 
   handleConnection(ws: WebSocket): void {
     this.clientChannels.set(ws, new Set());
@@ -80,6 +86,12 @@ export class RealtimeBroker {
           this.sendJson(ws, {
             type: "tiktok-status",
             state: this.latestTikTokState,
+          });
+        }
+        if (this.latestSongRequestState) {
+          this.sendJson(ws, {
+            type: "song-request-state",
+            snapshot: this.latestSongRequestState,
           });
         }
         break;
@@ -233,6 +245,48 @@ export class RealtimeBroker {
     }
   }
 
+  seedSongRequestState(
+    snapshot: SongRequestStateSnapshot,
+    overlay: SongRequestOverlaySnapshot,
+    broadcast = false
+  ): void {
+    this.latestSongRequestState = snapshot;
+    this.latestSongRequestOverlay = overlay;
+    if (!broadcast) return;
+
+    if (this.dashboardClients.size > 0) {
+      const dashPayload = JSON.stringify({
+        type: "song-request-state",
+        snapshot,
+      } satisfies RealtimeServerMessage);
+      for (const client of this.dashboardClients) {
+        if (client.readyState === WebSocket.OPEN) {
+          client.send(dashPayload);
+        }
+      }
+    }
+
+    const overlayPayload = JSON.stringify({
+      type: "song-request-overlay-update",
+      overlay,
+    } satisfies RealtimeServerMessage);
+
+    for (const [client, typeMap] of this.clientOverlayTypes.entries()) {
+      if (client.readyState !== WebSocket.OPEN) continue;
+      for (const [overlayId, overlayType] of typeMap.entries()) {
+        if (
+          overlayType === "song-now-playing" ||
+          overlayType === "song-queue" ||
+          overlayId === "song-now-playing" ||
+          overlayId === "song-queue"
+        ) {
+          client.send(overlayPayload);
+          break;
+        }
+      }
+    }
+  }
+
   private subscribe(
     ws: WebSocket,
     overlayId: string,
@@ -267,6 +321,19 @@ export class RealtimeBroker {
     const cached = this.latestConfigs.get(overlayId);
     if (cached) {
       this.sendJson(ws, cached);
+    }
+
+    if (
+      this.latestSongRequestOverlay &&
+      (overlayType === "song-now-playing" ||
+        overlayType === "song-queue" ||
+        overlayId === "song-now-playing" ||
+        overlayId === "song-queue")
+    ) {
+      this.sendJson(ws, {
+        type: "song-request-overlay-update",
+        overlay: this.latestSongRequestOverlay,
+      });
     }
   }
 

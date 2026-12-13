@@ -12,6 +12,7 @@ import {
   MessageSquare,
   MonitorPlay,
   MoveHorizontal,
+  Music2,
   Palette,
   Radio,
   Settings,
@@ -380,6 +381,27 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
                   aria-hidden="true"
                 />
                 <span>Events</span>
+              </>
+            )}
+          </NavLink>
+
+          {/* Song Request */}
+          <NavLink
+            to="/song-request"
+            onClick={onCloseMobile}
+            className={({ isActive }) => navLinkClass(isActive)}
+          >
+            {({ isActive }) => (
+              <>
+                <Music2
+                  className={`h-4 w-4 shrink-0 transition-colors ${
+                    isActive
+                      ? "text-[#9B82FF]"
+                      : "text-zinc-500 group-hover:text-zinc-300"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>Song Request</span>
               </>
             )}
           </NavLink>

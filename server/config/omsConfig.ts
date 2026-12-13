@@ -158,9 +158,34 @@ export function loadOmsConfig(
     fileCfg = {};
   }
 
-  const isCloudRuntime = Boolean(process.env.K_SERVICE);
+  const isCloudRuntime = Boolean(
+    process.env.K_SERVICE || process.env.CLOUD_RUN_JOB
+  );
   const mode: "development" | "production" =
     process.env.NODE_ENV === "production" ? "production" : "development";
+
+  let cliPort: number | undefined;
+  let cliHost: string | undefined;
+  for (let i = 2; i < process.argv.length; i += 1) {
+    const arg = process.argv[i];
+    if (arg === "--port" && i + 1 < process.argv.length) {
+      const parsed = Number(process.argv[i + 1]);
+      if (Number.isInteger(parsed) && parsed >= 1024 && parsed <= 65535) {
+        cliPort = parsed;
+      }
+      i += 1;
+    } else if (arg.startsWith("--port=")) {
+      const parsed = Number(arg.slice("--port=".length));
+      if (Number.isInteger(parsed) && parsed >= 1024 && parsed <= 65535) {
+        cliPort = parsed;
+      }
+    } else if (arg === "--host" && i + 1 < process.argv.length) {
+      cliHost = process.argv[i + 1];
+      i += 1;
+    } else if (arg.startsWith("--host=")) {
+      cliHost = arg.slice("--host=".length);
+    }
+  }
 
   const allowLan =
     process.env.ALLOW_LAN === "true" || fileCfg.allowLan === true;
@@ -170,8 +195,16 @@ export function loadOmsConfig(
     : DEFAULT_FILE_CONFIG.port;
 
   const envPort = Number(process.env.PORT);
+  const useEnvPort =
+    Number.isInteger(envPort) &&
+    envPort >= 1024 &&
+    envPort <= 65535 &&
+    !(isCloudRuntime && mode === "development" && envPort === 8080);
+
   let resolvedPort: number;
-  if (Number.isInteger(envPort) && envPort >= 1024 && envPort <= 65535) {
+  if (cliPort !== undefined) {
+    resolvedPort = cliPort;
+  } else if (useEnvPort) {
     resolvedPort = envPort;
   } else if (mode === "development") {
     resolvedPort = 3000;
@@ -180,7 +213,9 @@ export function loadOmsConfig(
   }
 
   let resolvedHost: string;
-  if (process.env.HOST && process.env.HOST.trim()) {
+  if (cliHost && cliHost.trim()) {
+    resolvedHost = cliHost.trim();
+  } else if (process.env.HOST && process.env.HOST.trim()) {
     resolvedHost = process.env.HOST.trim();
   } else if (isCloudRuntime) {
     resolvedHost = "0.0.0.0";
